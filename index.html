@@ -17,8 +17,8 @@
       color: #0f172a;
     }
     #sidebar {
-      width: 380px;
-      max-width: 92vw;
+      width: 390px;
+      max-width: 94vw;
       background: #ffffff;
       border-right: 1px solid #e2e8f0;
       padding: 14px;
@@ -30,9 +30,9 @@
       height: 100%;
       width: 100%;
     }
-    h2 { margin: 0 0 8px; font-size: 17px; }
-    .small { font-size: 12px; color: #475569; margin-bottom: 8px; }
-    label { display: block; font-size: 12px; font-weight: 600; margin: 8px 0 4px; color: #334155; }
+    h2 { margin: 0 0 6px; font-size: 17px; }
+    .small { font-size: 12px; color: #475569; margin-bottom: 10px; }
+    label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 4px; color: #334155; }
     input, select, textarea, button {
       width: 100%;
       padding: 8px 10px;
@@ -41,7 +41,7 @@
       font-size: 13px;
       font-family: inherit;
     }
-    textarea { min-height: 125px; resize: vertical; }
+    textarea { min-height: 120px; resize: vertical; }
     button {
       background: #0f172a;
       color: #fff;
@@ -55,15 +55,53 @@
     button.secondary:hover { background: #cbd5e1; }
     .row { display: flex; gap: 8px; }
     .row > * { flex: 1; }
-    .status { font-size: 12px; margin-top: 8px; color: #334155; }
-    .unmatched {
+
+    .user-picker-wrap { position: relative; }
+    .user-dropdown {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      margin-top: 4px;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+      z-index: 1500;
+      max-height: 180px;
+      overflow-y: auto;
+      display: none;
+    }
+    .user-dropdown.open { display: block; }
+    .user-option {
+      padding: 8px 10px;
+      font-size: 13px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .user-option:last-child { border-bottom: none; }
+    .user-option:hover { background: #f1f5f9; }
+    .tag {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #334155;
+      font-weight: 700;
+    }
+
+    .status { font-size: 12px; margin-top: 10px; color: #334155; line-height: 1.4; }
+    .approx-box {
       margin-top: 10px;
       padding: 8px;
-      background: #fef2f2;
-      border: 1px solid #fecaca;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
       border-radius: 8px;
       font-size: 12px;
-      color: #991b1b;
+      color: #92400e;
       display: none;
     }
     .popup-company {
@@ -121,12 +159,12 @@
 
   <aside id="sidebar">
     <h2>İstanbul Firma Haritası</h2>
-    <div class="small" id="roleBadge">Kullanıcı girişi ile portföyünüz yüklenir.</div>
+    <div class="small" id="roleBadge">Kullanıcı seçerek kendi ekranınızı açın.</div>
 
-    <label for="usernameInput">Kullanıcı Adı (ör: zeycan.fazla1 veya ilayda.mazi1)</label>
-    <div class="row">
-      <input id="usernameInput" type="text" placeholder="isim.soyisim veya isim.soyisim1" />
-      <button id="loginBtn" type="button" style="margin-top:0; width:auto; padding:8px 14px;">Aç</button>
+    <label for="userSearchInput">Kullanıcı Seç / Ara (ör: zeycan veya ilayda)</label>
+    <div class="user-picker-wrap">
+      <input id="userSearchInput" type="text" autocomplete="off" placeholder="İsim yazın veya listeden seçin..." />
+      <div id="userDropdown" class="user-dropdown"></div>
     </div>
 
     <label for="searchInput">Firma / Adres Ara</label>
@@ -143,7 +181,7 @@
     </select>
 
     <div id="adminPanel" style="display:none; margin-top:12px; padding-top:12px; border-top:1px solid #e2e8f0;">
-      <label for="targetUserInput">Yüklenecek Hedef Kullanıcı Adı</label>
+      <label for="targetUserInput">Yüklenecek Hedef Kullanıcı</label>
       <input id="targetUserInput" type="text" placeholder="ör: ilayda.mazi1 veya zeycan.fazla1" />
 
       <label for="rawInput">Veri (Kod;Firma Adı;Adres;Son Ziyaret)</label>
@@ -159,7 +197,7 @@
     </div>
 
     <div class="status" id="statusText">Hazır.</div>
-    <div class="unmatched" id="unmatchedContainer"></div>
+    <div class="approx-box" id="approxContainer"></div>
   </aside>
 
   <main id="map"></main>
@@ -167,72 +205,78 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
     const ADMIN_USERNAME = "zeycan.fazla1";
-    const GEO_CACHE_KEY = "ist_pwa_geo_cache_v2";
+    const KNOWN_USERS = [
+      { username: "zeycan.fazla1", label: "Zeycan Fazla (Yönetici)", role: "Admin" },
+      { username: "ilayda.mazi1", label: "İlayda Mazı", role: "Salt Okunur" }
+    ];
+    const GEO_CACHE_KEY = "ist_pwa_geo_cache_v3";
 
     const BUCKET_CONFIG = {
-      NEVER:   { label: "Hiç",      color: "#7c3aed", priority: 5 },
-      OVER_90: { label: "90+ Gün",  color: "#dc2626", priority: 4 },
-      "61_90": { label: "61-90 Gün",color: "#f59e0b", priority: 3 },
-      "31_60": { label: "31-60 Gün",color: "#0284c7", priority: 2 },
-      "0_30":  { label: "0-30 Gün", color: "#16a34a", priority: 1 }
+      NEVER:   { label: "Hiç",       color: "#7c3aed", priority: 5 },
+      OVER_90: { label: "90+ Gün",   color: "#dc2626", priority: 4 },
+      "61_90": { label: "61-90 Gün", color: "#f59e0b", priority: 3 },
+      "31_60": { label: "31-60 Gün", color: "#0284c7", priority: 2 },
+      "0_30":  { label: "0-30 Gün",  color: "#16a34a", priority: 1 }
     };
 
-    const ISTANBUL_DISTRICTS = new Set([
-      "adalar", "atasehir", "avcilar", "bagcilar", "bahcelievler", "bakirkoy",
-      "basaksehir", "bayrampasa", "besiktas", "beykoz", "beylikduzu", "beyoglu",
-      "buyukcekmece", "catalca", "cekmekoy", "esenler", "esenyurt", "eyupsultan",
-      "fatih", "gaziosmanpasa", "gungoren", "kadikoy", "kagithane", "kartal",
-      "kucukcekmece", "maltepe", "pendik", "sancaktepe", "sariyer", "silivri",
-      "sisli", "sultanbeyli", "sultangazi", "tuzla", "umraniye", "uskudar", "zeytinburnu"
-    ]);
+    const DISTRICT_COORDS = {
+      adalar: [40.8763, 29.0889], atasehir: [40.9833, 29.1244], avcilar: [40.9792, 28.7214],
+      bagcilar: [41.0385, 28.8567], bahcelievler: [41.0014, 28.8597], bakirkoy: [40.9819, 28.8772],
+      basaksehir: [41.0938, 28.8017], bayrampasa: [41.0456, 28.9006], besiktas: [41.0422, 29.0094],
+      beykoz: [41.1269, 29.0947], beylikduzu: [41.0027, 28.6411], beyoglu: [41.0369, 28.9850],
+      buyukcekmece: [41.0175, 28.5889], catalca: [41.1436, 28.4628], cekmekoy: [41.0339, 29.1833],
+      esenler: [41.0428, 28.8756], esenyurt: [41.0342, 28.6801], eyupsultan: [41.0481, 28.9339],
+      fatih: [41.0186, 28.9397], gaziosmanpasa: [41.0664, 28.9128], gungoren: [41.0169, 28.8736],
+      kadikoy: [40.9909, 29.0203], kagithane: [41.0806, 28.9703], kartal: [40.8889, 29.1856],
+      kucukcekmece: [41.0022, 28.7800], maltepe: [40.9358, 29.1306], pendik: [40.8781, 29.2333],
+      sancaktepe: [40.9897, 29.2317], sariyer: [41.1667, 29.0500], silivri: [41.0736, 28.2464],
+      sisli: [41.0602, 28.9877], sultanbeyli: [40.9606, 29.2675], sultangazi: [41.1069, 28.8675],
+      tuzla: [40.8167, 29.3000], umraniye: [41.0167, 29.1167], uskudar: [41.0234, 29.0151],
+      zeytinburnu: [40.9942, 28.9022]
+    };
+
+    const CORRIDOR_COORDS = {
+      buyukdere: { lat: 41.0785, lng: 29.0105, label: "Büyükdere Cad hattı, Şişli / İstanbul" },
+      bagdat: { lat: 40.9655, lng: 29.0645, label: "Bağdat Cad hattı, Kadıköy / İstanbul" },
+      istiklal: { lat: 41.0335, lng: 28.9784, label: "İstiklal Cad hattı, Beyoğlu / İstanbul" },
+      halaskargazi: { lat: 41.0525, lng: 28.9875, label: "Halaskargazi Cad hattı, Şişli / İstanbul" },
+      barbaros: { lat: 41.0560, lng: 29.0145, label: "Barbaros Bulvarı hattı, Beşiktaş / İstanbul" }
+    };
 
     const SAMPLE_DATA = `450;Ege Gıda;Büyükdere Cad No 102 Kat 4 Şişli İstanbul;2026-09-25
 451;Anadolu Lojistik;Bağdat Cad No 210 Kadıköy İstanbul;2026-11-20`;
 
     let leafletMap = null;
     let leafletLayerGroup = null;
+    let currentSessionUser = null;
     let activeRecords = [];
     let groupedPins = [];
     let geoCache = loadGeoCache();
 
     function loadGeoCache() {
-      try {
-        return JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || "{}");
-      } catch {
-        return {};
-      }
+      try { return JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || "{}"); }
+      catch { return {}; }
     }
 
     function saveGeoCache() {
-      try {
-        localStorage.setItem(GEO_CACHE_KEY, JSON.stringify(geoCache));
-      } catch {}
+      try { localStorage.setItem(GEO_CACHE_KEY, JSON.stringify(geoCache)); }
+      catch {}
     }
 
     function normalizeUsername(raw) {
       return (raw || "")
         .trim()
         .toLowerCase()
-        .replace(/ğ/g, "g")
-        .replace(/ü/g, "u")
-        .replace(/ş/g, "s")
-        .replace(/ı/g, "i")
-        .replace(/i̇/g, "i")
-        .replace(/ö/g, "o")
-        .replace(/ç/g, "c")
+        .replace(/ğ/g, "g").replace(/ü/g, "u").replace(/ş/g, "s")
+        .replace(/ı/g, "i").replace(/i̇/g, "i").replace(/ö/g, "o").replace(/ç/g, "c")
         .replace(/\s+/g, "");
     }
 
     function normalizeTr(str) {
       return (str || "")
         .toLowerCase()
-        .replace(/ğ/g, "g")
-        .replace(/ü/g, "u")
-        .replace(/ş/g, "s")
-        .replace(/ı/g, "i")
-        .replace(/i̇/g, "i")
-        .replace(/ö/g, "o")
-        .replace(/ç/g, "c")
+        .replace(/ğ/g, "g").replace(/ü/g, "u").replace(/ş/g, "s")
+        .replace(/ı/g, "i").replace(/i̇/g, "i").replace(/ö/g, "o").replace(/ç/g, "c")
         .replace(/[.,/\\-]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -242,6 +286,36 @@
       if (!haystack || !word) return false;
       const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       return new RegExp(`(?:^|\\s)${escaped}(?:\\s|$)`).test(haystack);
+    }
+
+    function resolveKnownUser(queryText) {
+      const q = normalizeUsername(queryText);
+      if (!q) return null;
+      const exact = KNOWN_USERS.find(u => normalizeUsername(u.username) === q);
+      if (exact) return normalizeUsername(exact.username);
+      const prefix = KNOWN_USERS.find(u =>
+        normalizeUsername(u.username).startsWith(q) || normalizeTr(u.label).startsWith(q)
+      );
+      return prefix ? normalizeUsername(prefix.username) : q;
+    }
+
+    function renderUserDropdown(filterText = "") {
+      const dropdown = document.getElementById("userDropdown");
+      const q = normalizeTr(filterText);
+      const matches = KNOWN_USERS.filter(u =>
+        !q || normalizeTr(u.username).includes(q) || normalizeTr(u.label).includes(q)
+      );
+      if (!matches.length) {
+        dropdown.classList.remove("open");
+        return;
+      }
+      dropdown.innerHTML = matches.map(u => `
+        <div class="user-option" data-user="${u.username}">
+          <span><strong>${u.label}</strong> <small style="color:#64748b;">(${u.username})</small></span>
+          <span class="tag">${u.role}</span>
+        </div>
+      `).join("");
+      dropdown.classList.add("open");
     }
 
     function computeBucket(lastVisitStr) {
@@ -277,27 +351,35 @@
         const { days, bucketKey } = computeBucket(lastVisit);
         const searchAddr = cleanAddressForSearch(address);
         rows.push({
-          code,
-          name,
-          address,
-          lastVisit,
-          days,
-          bucketKey,
-          searchAddr,
-          normKey: normalizeTr(searchAddr)
+          code, name, address, lastVisit, days, bucketKey,
+          searchAddr, normKey: normalizeTr(searchAddr)
         });
       }
       return rows;
     }
 
-    async function geocodeAddressStrict(rawAddress) {
+    function getFallbackCoords(normKey) {
+      const words = normKey.split(" ");
+      const matchedDistrict = words.find(w => DISTRICT_COORDS[w]);
+      const matchedCorridor = Object.keys(CORRIDOR_COORDS).find(k => hasWholeWord(normKey, k));
+
+      if (matchedCorridor) {
+        const c = CORRIDOR_COORDS[matchedCorridor];
+        return { lat: c.lat, lng: c.lng, matchedAddress: c.label, isApprox: true };
+      }
+      if (matchedDistrict) {
+        const [lat, lng] = DISTRICT_COORDS[matchedDistrict];
+        return { lat, lng, matchedAddress: `${matchedDistrict.toUpperCase()} ilçe merkezi (yaklaşık)`, isApprox: true };
+      }
+      return { lat: 41.0082, lng: 28.9784, matchedAddress: "İstanbul merkezi (yaklaşık)", isApprox: true };
+    }
+
+    async function geocodeAddressSmart(rawAddress) {
       const searchAddr = cleanAddressForSearch(rawAddress);
       const normKey = normalizeTr(searchAddr);
       if (!normKey) return null;
 
-      if (geoCache[normKey]) {
-        return geoCache[normKey];
-      }
+      if (geoCache[normKey]) return geoCache[normKey];
 
       const stopWords = new Set([
         "cad", "cadde", "caddesi", "sok", "sokak", "sokagi",
@@ -306,10 +388,9 @@
       ]);
 
       const tokens = normKey.split(" ").filter(t => t.length > 1 && !stopWords.has(t));
-      const numbers = tokens.filter(t => /^\d+$/.test(t));
       const words = tokens.filter(t => !/^\d+$/.test(t));
-      const requestedDistricts = words.filter(w => ISTANBUL_DISTRICTS.has(w));
-      const streetWords = words.filter(w => !ISTANBUL_DISTRICTS.has(w));
+      const requestedDistricts = words.filter(w => Boolean(DISTRICT_COORDS[w]));
+      const streetWords = words.filter(w => !DISTRICT_COORDS[w]);
 
       try {
         const bbox = "27.95,40.80,29.95,41.60";
@@ -348,15 +429,11 @@
 
               for (const sw of streetWords) {
                 if (hasWholeWord(fullText, sw)) {
-                  score += 45;
+                  score += 40;
                   streetMatched = true;
                 } else {
-                  score -= 40;
+                  score -= 25;
                 }
-              }
-
-              for (const num of numbers) {
-                if (hasWholeWord(matchAddr, num)) score += 15;
               }
 
               return { lat, lng, matchedAddress: rawMatch, score, districtMatched, streetMatched };
@@ -365,54 +442,8 @@
 
           ranked.sort((a, b) => b.score - a.score);
           const best = ranked[0];
-          if (best && best.districtMatched && (best.streetMatched || requestedDistricts.length > 0) && best.score >= 75) {
-            const result = { lat: best.lat, lng: best.lng, matchedAddress: best.matchedAddress };
-            geoCache[normKey] = result;
-            saveGeoCache();
-            return result;
-          }
-        }
-
-        const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=tr&viewbox=27.95,41.60,29.95,40.80&bounded=1&q=${encodeURIComponent(searchAddr)}`;
-        const nomRes = await fetch(nomUrl, { headers: { "Accept": "application/json" } });
-        if (nomRes.ok) {
-          const list = await nomRes.json();
-          const nomRanked = (Array.isArray(list) ? list : [])
-            .map(item => {
-              const lat = parseFloat(item.lat);
-              const lng = parseFloat(item.lon);
-              if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
-              const disp = normalizeTr(item.display_name || "");
-              let score = 45;
-              let districtMatched = requestedDistricts.length === 0;
-              let streetMatched = streetWords.length === 0;
-
-              for (const dist of requestedDistricts) {
-                if (hasWholeWord(disp, dist)) {
-                  score += 70;
-                  districtMatched = true;
-                } else {
-                  score -= 160;
-                }
-              }
-
-              for (const sw of streetWords) {
-                if (hasWholeWord(disp, sw)) {
-                  score += 35;
-                  streetMatched = true;
-                } else {
-                  score -= 30;
-                }
-              }
-
-              return { lat, lng, matchedAddress: item.display_name || "", score, districtMatched, streetMatched };
-            })
-            .filter(Boolean);
-
-          nomRanked.sort((a, b) => b.score - a.score);
-          const bestNom = nomRanked[0];
-          if (bestNom && bestNom.districtMatched && (bestNom.streetMatched || requestedDistricts.length > 0) && bestNom.score >= 65) {
-            const result = { lat: bestNom.lat, lng: bestNom.lng, matchedAddress: bestNom.matchedAddress };
+          if (best && best.districtMatched && (best.streetMatched || requestedDistricts.length > 0) && best.score >= 55) {
+            const result = { lat: best.lat, lng: best.lng, matchedAddress: best.matchedAddress, isApprox: false };
             geoCache[normKey] = result;
             saveGeoCache();
             return result;
@@ -422,7 +453,10 @@
         console.error("Geocode hatası:", err);
       }
 
-      return null;
+      const fallback = getFallbackCoords(normKey);
+      geoCache[normKey] = fallback;
+      saveGeoCache();
+      return fallback;
     }
 
     function initLeaflet() {
@@ -461,7 +495,7 @@
             searchAddr: rec.searchAddr || cleanAddressForSearch(rec.address),
             companies: [],
             coords: (typeof rec.lat === "number" && typeof rec.lng === "number")
-              ? { lat: rec.lat, lng: rec.lng, matchedAddress: rec.matchedAddress || rec.address }
+              ? { lat: rec.lat, lng: rec.lng, matchedAddress: rec.matchedAddress || rec.address, isApprox: Boolean(rec.isApprox) }
               : null
           });
         }
@@ -534,32 +568,36 @@
       }
 
       if (bounds.length) {
-        leafletMap.fitBounds(bounds, { padding: [30, 30] });
+        leafletMap.fitBounds(bounds, { padding: [35, 35], maxZoom: 14 });
       }
     }
 
-    async function loadUserPortfolio(rawUsername) {
-      const normUser = normalizeUsername(rawUsername);
-      if (!normUser) {
-        document.getElementById("statusText").textContent = "Lütfen bir kullanıcı adı girin.";
+    async function openUserScreen(rawQuery) {
+      const resolvedUser = resolveKnownUser(rawQuery);
+      if (!resolvedUser) {
+        document.getElementById("statusText").textContent = "Lütfen bir kullanıcı seçin veya yazın.";
         return;
       }
 
-      const isAdmin = normUser === normalizeUsername(ADMIN_USERNAME);
+      currentSessionUser = resolvedUser;
+      const isAdmin = resolvedUser === normalizeUsername(ADMIN_USERNAME);
+
+      document.getElementById("userSearchInput").value = resolvedUser;
+      document.getElementById("userDropdown").classList.remove("open");
       document.getElementById("adminPanel").style.display = isAdmin ? "block" : "none";
       document.getElementById("roleBadge").textContent = isAdmin
-        ? `Yönetici Modu: ${normUser} (Veri yükleme ve JSON dışa aktarma aktif)`
-        : `Kullanıcı Modu (Salt Okunur): ${normUser}`;
+        ? `Yönetici Ekranı: ${resolvedUser} (Veri yükleme ve JSON indirme aktif)`
+        : `Kilitli Kullanıcı Ekranı: ${resolvedUser} (Yalnızca kendi veriniz görüntülenir)`;
 
       if (isAdmin && !document.getElementById("targetUserInput").value.trim()) {
-        document.getElementById("targetUserInput").value = normUser;
+        document.getElementById("targetUserInput").value = resolvedUser;
       }
 
-      document.getElementById("statusText").textContent = `${normUser} verileri yükleniyor...`;
+      document.getElementById("statusText").textContent = `${resolvedUser} ekranı yükleniyor...`;
       let records = [];
 
       try {
-        const res = await fetch(`./data/${encodeURIComponent(normUser)}.json?t=${Date.now()}`);
+        const res = await fetch(`./data/${encodeURIComponent(resolvedUser)}.json?t=${Date.now()}`);
         if (res.ok) {
           const json = await res.json();
           if (Array.isArray(json)) {
@@ -575,6 +613,7 @@
                 lat: item.lat,
                 lng: item.lng,
                 matchedAddress: item.matchedAddress || "",
+                isApprox: Boolean(item.isApprox),
                 searchAddr: cleanAddressForSearch(item.address || ""),
                 normKey: normalizeTr(cleanAddressForSearch(item.address || ""))
               };
@@ -590,39 +629,41 @@
       activeRecords = records;
       groupedPins = buildGroupsFromRecords(activeRecords);
 
-      const unmatched = [];
+      const approxList = [];
       for (let i = 0; i < groupedPins.length; i++) {
         const g = groupedPins[i];
         if (!g.coords) {
-          document.getElementById("statusText").textContent = `Konum aranıyor (${i + 1}/${groupedPins.length})...`;
-          const found = await geocodeAddressStrict(g.searchAddr);
+          const found = await geocodeAddressSmart(g.searchAddr);
           if (found) {
             g.coords = found;
             for (const c of g.companies) {
               c.lat = found.lat;
               c.lng = found.lng;
               c.matchedAddress = found.matchedAddress;
+              c.isApprox = found.isApprox;
             }
-          } else {
-            unmatched.push(`${g.companies.map(c => c.code + " - " + c.name).join(", ")} (${g.address})`);
           }
+        }
+        if (g.coords?.isApprox) {
+          approxList.push(`${g.companies.map(c => c.code + " - " + c.name).join(", ")} → ${g.coords.matchedAddress}`);
         }
       }
 
-      const unBox = document.getElementById("unmatchedContainer");
-      if (unmatched.length) {
-        unBox.style.display = "block";
-        unBox.innerHTML = `<strong>Konumu Bulunamayanlar:</strong><br/>${unmatched.join("<br/>")}`;
+      const approxBox = document.getElementById("approxContainer");
+      if (approxList.length) {
+        approxBox.style.display = "block";
+        approxBox.innerHTML = `<strong>Yaklaşık Konuma Düşenler:</strong><br/>${approxList.join("<br/>")}`;
       } else {
-        unBox.style.display = "none";
+        approxBox.style.display = "none";
       }
 
-      document.getElementById("statusText").textContent = `${normUser}: ${activeRecords.length} firma, ${groupedPins.length} adres grubu.`;
+      document.getElementById("statusText").textContent = `${resolvedUser}: ${activeRecords.length} firma, ${groupedPins.length} adres pini.`;
       renderMarkers();
     }
 
     async function handleAdminProcess() {
-      const targetUser = normalizeUsername(document.getElementById("targetUserInput").value || ADMIN_USERNAME);
+      if (currentSessionUser !== normalizeUsername(ADMIN_USERNAME)) return;
+      const targetUser = resolveKnownUser(document.getElementById("targetUserInput").value || ADMIN_USERNAME);
       const parsed = parseInputText(document.getElementById("rawInput").value);
       if (!parsed.length) {
         document.getElementById("statusText").textContent = "İşlenecek geçerli satır bulunamadı.";
@@ -630,42 +671,45 @@
       }
 
       const groups = buildGroupsFromRecords(parsed);
-      const unmatched = [];
+      const approxList = [];
 
       for (let i = 0; i < groups.length; i++) {
         const g = groups[i];
-        document.getElementById("statusText").textContent = `(${targetUser}) Adresler eşleştiriliyor (${i + 1}/${groups.length})...`;
-        const found = await geocodeAddressStrict(g.searchAddr);
+        document.getElementById("statusText").textContent = `(${targetUser}) Adresler işleniyor (${i + 1}/${groups.length})...`;
+        const found = await geocodeAddressSmart(g.searchAddr);
         if (found) {
           g.coords = found;
           for (const c of g.companies) {
             c.lat = found.lat;
             c.lng = found.lng;
             c.matchedAddress = found.matchedAddress;
+            c.isApprox = found.isApprox;
           }
-        } else {
-          unmatched.push(`${g.companies.map(c => c.code + " - " + c.name).join(", ")} (${g.address})`);
         }
-        await new Promise(r => setTimeout(r, 250));
+        if (g.coords?.isApprox) {
+          approxList.push(`${g.companies.map(c => c.code + " - " + c.name).join(", ")} → ${g.coords.matchedAddress}`);
+        }
+        await new Promise(r => setTimeout(r, 150));
       }
 
       activeRecords = parsed;
       groupedPins = groups;
 
-      const unBox = document.getElementById("unmatchedContainer");
-      if (unmatched.length) {
-        unBox.style.display = "block";
-        unBox.innerHTML = `<strong>Konumu Bulunamayanlar:</strong><br/>${unmatched.join("<br/>")}`;
+      const approxBox = document.getElementById("approxContainer");
+      if (approxList.length) {
+        approxBox.style.display = "block";
+        approxBox.innerHTML = `<strong>Yaklaşık Konuma Düşenler:</strong><br/>${approxList.join("<br/>")}`;
       } else {
-        unBox.style.display = "none";
+        approxBox.style.display = "none";
       }
 
-      document.getElementById("statusText").textContent = `${targetUser} için ${activeRecords.length} firma işlendi. GitHub'a yüklemek için 'JSON İndir'e basın.`;
+      document.getElementById("statusText").textContent = `${targetUser} için ${activeRecords.length} firma hazır. GitHub'a koymak için 'JSON İndir'e basın.`;
       renderMarkers();
     }
 
     function exportCurrentJson() {
-      const targetUser = normalizeUsername(document.getElementById("targetUserInput").value || ADMIN_USERNAME);
+      if (currentSessionUser !== normalizeUsername(ADMIN_USERNAME)) return;
+      const targetUser = resolveKnownUser(document.getElementById("targetUserInput").value || ADMIN_USERNAME);
       const payload = activeRecords.map(r => ({
         code: r.code,
         name: r.name,
@@ -674,7 +718,8 @@
         bucketKey: r.bucketKey,
         lat: typeof r.lat === "number" ? r.lat : null,
         lng: typeof r.lng === "number" ? r.lng : null,
-        matchedAddress: r.matchedAddress || ""
+        matchedAddress: r.matchedAddress || "",
+        isApprox: Boolean(r.isApprox)
       }));
 
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -689,12 +734,26 @@
     document.getElementById("mobileToggle").addEventListener("click", () => {
       document.getElementById("sidebar").classList.toggle("open");
     });
-    document.getElementById("loginBtn").addEventListener("click", () => {
-      loadUserPortfolio(document.getElementById("usernameInput").value);
+
+    const userInputEl = document.getElementById("userSearchInput");
+    userInputEl.addEventListener("focus", () => renderUserDropdown(userInputEl.value));
+    userInputEl.addEventListener("input", () => renderUserDropdown(userInputEl.value));
+    userInputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") openUserScreen(userInputEl.value);
     });
-    document.getElementById("usernameInput").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") loadUserPortfolio(e.target.value);
+
+    document.getElementById("userDropdown").addEventListener("click", (e) => {
+      const opt = e.target.closest(".user-option");
+      if (!opt) return;
+      openUserScreen(opt.getAttribute("data-user"));
     });
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".user-picker-wrap")) {
+        document.getElementById("userDropdown").classList.remove("open");
+      }
+    });
+
     document.getElementById("loadBtn").addEventListener("click", handleAdminProcess);
     document.getElementById("exportJsonBtn").addEventListener("click", exportCurrentJson);
     document.getElementById("searchInput").addEventListener("input", renderMarkers);
@@ -711,9 +770,8 @@
     });
 
     document.getElementById("rawInput").value = SAMPLE_DATA;
-    document.getElementById("usernameInput").value = ADMIN_USERNAME;
     initLeaflet();
-    loadUserPortfolio(ADMIN_USERNAME);
+    openUserScreen(ADMIN_USERNAME);
   </script>
 </body>
 </html>
