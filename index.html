@@ -561,38 +561,6 @@ async function geocodeAddressStrict(rawAddress) {
   return null;
 }
 
-
-  try {
-    let result = await queryArcGis(searchAddr, 70);
-
-    if (!result && (streetWords.length > 0 || requestedDistricts.length > 0)) {
-      const compactQuery = [
-        ...streetWords.slice(0, 3),
-        ...requestedDistricts,
-        "İstanbul"
-      ].join(" ").trim();
-
-      if (compactQuery && normalizeTr(compactQuery) !== normKey) {
-        result = await queryArcGis(compactQuery, 65);
-      }
-    }
-
-    if (!result) {
-      result = await queryNominatim(searchAddr);
-    }
-
-    if (result) {
-      geoCache[normKey] = result;
-      saveGeoCache();
-      return result;
-    }
-  } catch (err) {
-    console.error("Geocode hatası:", err);
-  }
-
-  return null;
-}
-
         let score = (typeof item.score === "number" ? item.score : 75) + baseScoreOffset;
         let matchedStreetCount = 0;
 
