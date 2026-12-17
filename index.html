@@ -335,79 +335,112 @@
     }
 async function geocodeAddressArcGIS(query) {
       try {
-        const cleanQuery = (query || "")
-          .replace(/\b(iç\s*kapı(\s*no)?|daire|d\.?|kat|k\.?|ofis|blok|no\.?)\s*:?\s*[a-zçğıöşü0-9\-/]+\b/gi, " ")
+        const raw = (query || "").trim();
+        if (!raw) return null;
+
+        // Kat, daire, iç kapı, ofis, blok detaylarını temizle; bina no ve konum kelimelerini koru
+        const cleaned = raw
+          .replace(/\b(iç\s*kapı(\s*no)?|daire|d\.?|kat|k\.?|ofis|blok\s*no)\s*:?\s*[a-zçğıöşü0-9\-/]+\b/gi, " ")
+          .replace(/\bno\.?\b/gi, " ")
           .replace(/\s+/g, " ")
           .trim();
 
-        // Sorguda "istanbul" yoksa aramayı İstanbul ile güçlendir
-        const searchText = /\bistanbul\b/i.test(cleanQuery)
-          ? cleanQuery
-          : `${cleanQuery} İstanbul`;
+        const lower = cleaned.toLowerCase();
 
-        // İstanbul civarı bounding box (xmin,ymin,xmax,ymax)
+        // 1. ÖNCELİK: İl kontrolü (Şu an İstanbul odaklı)
+        const hasIstanbul = lower.includes("istanbul") || lower.includes("i̇stanbul");
+        const queryForSearch = hasIstanbul ? cleaned : `${cleaned} İstanbul`;
+
+        // İstanbul sınır kutusu (xmin,ymin,xmax,ymax)
         const bbox = "27.95,40.80,29.95,41.60";
-        const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=6&countryCode=TUR&searchExtent=${encodeURIComponent(bbox)}&outFields=Match_addr,Addr_type,City,Subregion,Region&singleLine=${encodeURIComponent(searchText)}`;
+        const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=8&countryCode=TUR&searchExtent=${encodeURIComponent(bbox)}&outFields=Match_addr,Addr_type,City,Subregion,Region,District&singleLine=${encodeURIComponent(queryForSearch)}`;
 
         const res = await fetch(url);
         if (!res.ok) return null;
         const data = await res.json();
-
         if (!data.candidates || data.candidates.length === 0) return null;
 
-        // Sadece koordinatı İstanbul sınırları içinde olan ve İstanbul ile eşleşen adayları tut
-        const istanbulCandidates = data.candidates.filter(cand => {
-          const lat = cand.location?.y;
-          const lng = cand.location?.x;
-          const inBbox =
-            typeof lat === "number" &&
-            typeof lng === "number" &&
-            lat >= 40.80 &&
-            lat <= 41.60 &&
-            lng >= 27.95 &&
-            lng <= 29.95;
+        // Sorgudaki potansiyel ilçe / mahalle / cadde-sokak kelimelerini ayır
+        const stopWords = new Set([
+          "cad", "cadde", "caddesi", "sok", "sokak", "sokağı", "sokagi",
+          "mah", "mahalle", "mahallesi", "bul", "bulvar", "bulvarı",
+          "istanbul", "i̇stanbul", "türkiye", "turkey"
+        ]);
 
-          const addrText = `${cand.address || ""} ${cand.attributes?.Match_addr || ""} ${cand.attributes?.City || ""} ${cand.attributes?.Subregion || ""} ${cand.attributes?.Region || ""}`.toLowerCase();
-          const mentionsIstanbul = addrText.includes("istanbul") || addrText.includes("i̇stanbul");
+        const tokens = lower
+          .replace(/[.,/\\-]+/g, " ")
+          .split(/\s+/)
+          .filter(t => t.length > 1 && !stopWords.has(t));
 
-          return inBbox || mentionsIstanbul;
-        });
+        const numberTokens = tokens.filter(t => /^\d+$/.test(t));
+        const wordTokens = tokens.filter(t => !/^\d+$/.test(t));
 
-        // İstanbul dışında kalan hiçbir adayı kabul etme
-        if (istanbulCandidates.length === 0) return null;
+        // 2. BÜYÜKTEN KÜÇÜĞE PUANLAMA (İl -> İlçe -> Mahalle -> Cadde/Sokak -> No)
+        const evaluated = data.candidates
+          .map(cand => {
+            const lat = cand.location?.y;
+            const lng = cand.location?.x;
+            if (typeof lat !== "number" || typeof lng !== "number") return null;
 
-        const lowerQuery = cleanQuery.toLowerCase();
-        const scored = istanbulCandidates.map(cand => {
-          const addrText = `${cand.address || ""} ${cand.attributes?.Match_addr || ""} ${cand.attributes?.City || ""} ${cand.attributes?.Subregion || ""}`.toLowerCase();
-          let bonus = 0;
+            const attrs = cand.attributes || {};
+            const matchAddr = (cand.address || attrs.Match_addr || "").toLowerCase();
+            const city = (attrs.City || attrs.Region || "").toLowerCase();
+            const district = (attrs.Subregion || attrs.District || "").toLowerCase();
+            const fullText = `${matchAddr} ${city} ${district}`;
 
-          const tokens = lowerQuery.split(/\s+/).filter(t => t.length > 2 && t !== "istanbul" && t !== "i̇stanbul");
-          for (const token of tokens) {
-            if (addrText.includes(token)) {
-              bonus += 15;
+            // İstanbul sınırları dışındaysa ele
+            const inIstanbulBox = lat >= 40.80 && lat <= 41.60 && lng >= 27.95 && lng <= 29.95;
+            const isIstanbulText = fullText.includes("istanbul") || fullText.includes("i̇stanbul");
+            if (!inIstanbulBox && !isIstanbulText) return null;
+
+            let score = cand.score || 0;
+
+            // İl eşleşmesi (+30)
+            if (isIstanbulText) score += 30;
+
+            // İlçe & diğer metin kelimeleri (büyükten küçüğe: ilçe/mahalle/cadde)
+            for (const w of wordTokens) {
+              if (district.includes(w)) {
+                score += 35; // İlçe eşleşmesine yüksek öncelik
+              } else if (matchAddr.includes(w)) {
+                score += 20; // Mahalle / cadde / sokak eşleşmesi
+              } else {
+                score -= 10; // Adreste geçen kelime eşleşmiyorsa hafif düşür
+              }
             }
-          }
 
-          return {
-            cand,
-            totalScore: (cand.score || 0) + bonus
-          };
-        });
+            // Bina numarası eşleşmesi (+12)
+            for (const num of numberTokens) {
+              const numRegex = new RegExp(`\\b${num}\\b`);
+              if (numRegex.test(matchAddr)) {
+                score += 12;
+              }
+            }
 
-        scored.sort((a, b) => b.totalScore - a.totalScore);
-        const best = scored[0].cand;
+            return {
+              lat,
+              lng,
+              matchedAddress: cand.address || attrs.Match_addr || "",
+              score
+            };
+          })
+          .filter(Boolean);
+
+        if (evaluated.length === 0) return null;
+
+        evaluated.sort((a, b) => b.score - a.score);
+        const best = evaluated[0];
 
         return {
-          lat: best.location.y,
-          lng: best.location.x,
-          matchedAddress: best.address || ""
+          lat: best.lat,
+          lng: best.lng,
+          matchedAddress: best.matchedAddress
         };
       } catch (err) {
         console.error("ArcGIS geocoding hatası:", err);
       }
       return null;
     }
-
    
     function initLeaflet() {
       if (leafletMap) return;
