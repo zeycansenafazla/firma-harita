@@ -530,12 +530,27 @@
       }
       return Array.from(map.values());
     }
-
+function normalizeSearchText(str) {
+  return (str || "")
+    .replace(/İ/g, "i")
+    .replace(/I/g, "i")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/ğ/g, "g")
+    .replace(/ü/g, "u")
+    .replace(/ş/g, "s")
+    .replace(/ı/g, "i")
+    .replace(/ö/g, "o")
+    .replace(/ç/g, "c")
+    .replace(/\s+/g, " ")
+    .trim();
+}
     function renderMarkers() {
       initLeaflet();
       leafletLayerGroup.clearLayers();
 
-      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+     const q = normalizeSearchText(document.getElementById("searchInput").value);
       const bucket = document.getElementById("bucketFilter").value;
       const bounds = [];
 
@@ -543,10 +558,8 @@
         if (!group.coords) continue;
         const matching = group.companies.filter(c => {
           const bOk = bucket === "ALL" || c.bucketKey === bucket;
-          const sOk = !q ||
-            (c.code || "").toLowerCase().includes(q) ||
-            (c.name || "").toLowerCase().includes(q) ||
-            (c.address || "").toLowerCase().includes(q);
+         const hay = normalizeSearchText(`${c.code || ""} ${c.name || ""} ${c.address || ""}`);
+      const sOk = !q || hay.includes(q);
           return bOk && sOk;
         });
         if (!matching.length) continue;
