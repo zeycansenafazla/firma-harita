@@ -2,348 +2,226 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Firma Ziyaret Haritası</title>
-
-  <!-- PWA & iOS Ayarları -->
-  <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#0f172a" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="apple-mobile-web-app-title" content="Ziyaret Harita" />
-  <link rel="apple-touch-icon" href="icon-192.png" />
-
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>İstanbul Saha & Firma Haritası</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
-    :root {
-      --bg: #f8fafc;
-      --panel: #ffffff;
-      --text: #0f172a;
-      --muted: #64748b;
-      --border: #e2e8f0;
-    }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      height: 100dvh;
-      overflow: hidden;
       display: flex;
+      height: 100vh;
+      overflow: hidden;
+      background: #f8fafc;
+      color: #0f172a;
     }
-    aside {
+    #sidebar {
       width: 380px;
       max-width: 92vw;
-      height: 100dvh;
-      background: var(--panel);
-      border-right: 1px solid var(--border);
-      padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)) 16px;
+      background: #ffffff;
+      border-right: 1px solid #e2e8f0;
+      padding: 14px;
       overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
       z-index: 1000;
-      transition: transform 0.25s ease;
     }
     #map {
       flex: 1;
-      height: 100dvh;
+      height: 100%;
       width: 100%;
-      background: #eef2f6;
     }
-    #mobileToggle {
-      display: none;
-      position: fixed;
-      top: calc(12px + env(safe-area-inset-top));
-      left: calc(12px + env(safe-area-inset-left));
-      z-index: 1100;
-      background: #0f172a;
-      color: #fff;
-      border: none;
-      border-radius: 10px;
-      padding: 10px 14px;
-      font-size: 13px;
-      font-weight: 700;
-      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
-      cursor: pointer;
-    }
-    @media (max-width: 768px) {
-      #mobileToggle { display: inline-flex; align-items: center; gap: 6px; }
-      aside {
-        position: fixed;
-        top: 0;
-        left: 0;
-        transform: translateX(-100%);
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
-      }
-      aside.open {
-        transform: translateX(0);
-      }
-    }
-    h1 { font-size: 16px; margin: 0 0 3px; }
-    .sub { font-size: 12px; color: var(--muted); }
-    .card {
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
-      background: #fff;
-    }
-    .card-title {
-      font-size: 11.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--muted);
-      margin-bottom: 8px;
-    }
-    label { display: block; font-size: 12px; margin-bottom: 4px; font-weight: 600; }
-    input[type="text"], select, textarea {
+    h2 { margin: 0 0 8px; font-size: 17px; }
+    .small { font-size: 12px; color: #475569; margin-bottom: 8px; }
+    label { display: block; font-size: 12px; font-weight: 600; margin: 8px 0 4px; color: #334155; }
+    input, select, textarea, button {
       width: 100%;
       padding: 8px 10px;
-      border: 1px solid var(--border);
+      border: 1px solid #cbd5e1;
       border-radius: 8px;
       font-size: 13px;
       font-family: inherit;
     }
-    textarea { min-height: 84px; resize: vertical; }
+    textarea { min-height: 125px; resize: vertical; }
     button {
       background: #0f172a;
       color: #fff;
       border: none;
-      border-radius: 8px;
-      padding: 9px 12px;
-      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+      margin-top: 8px;
     }
-    button:hover { opacity: 0.92; }
+    button:hover { background: #1e293b; }
     button.secondary { background: #e2e8f0; color: #0f172a; }
-    .row { display: flex; gap: 8px; align-items: center; }
-    .legend-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 12.5px;
-      padding: 3px 0;
-    }
-    .legend-left { display: flex; align-items: center; gap: 8px; }
-    .dot {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      display: inline-block;
-      border: 1px solid rgba(0, 0, 0, 0.22);
-    }
-    .status { font-size: 12px; color: var(--muted); line-height: 1.4; }
-    .unmatched-box {
+    button.secondary:hover { background: #cbd5e1; }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
+    .status { font-size: 12px; margin-top: 8px; color: #334155; }
+    .unmatched {
+      margin-top: 10px;
+      padding: 8px;
       background: #fef2f2;
       border: 1px solid #fecaca;
-      color: #991b1b;
       border-radius: 8px;
-      padding: 8px;
       font-size: 12px;
-      max-height: 120px;
-      overflow-y: auto;
+      color: #991b1b;
+      display: none;
     }
     .popup-company {
+      padding: 6px 0;
       border-bottom: 1px solid #e2e8f0;
-      padding: 7px 0;
     }
-    .popup-company:last-child { border-bottom: none; }
+    .popup-company:last-of-type { border-bottom: none; }
     .badge {
       display: inline-block;
       padding: 2px 6px;
-      border-radius: 999px;
-      font-size: 10.5px;
-      font-weight: 700;
+      border-radius: 6px;
       color: #fff;
+      font-size: 10px;
+      font-weight: 700;
       margin-right: 4px;
     }
     .dir-btn {
       display: inline-block;
       margin-top: 8px;
-      padding: 7px 11px;
-      background: #1a73e8;
+      padding: 6px 10px;
+      background: #2563eb;
       color: #fff !important;
       text-decoration: none;
       border-radius: 6px;
       font-size: 12px;
       font-weight: 600;
     }
+    #mobileToggle {
+      display: none;
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      z-index: 1200;
+      width: auto;
+      margin: 0;
+      padding: 8px 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    @media (max-width: 768px) {
+      #mobileToggle { display: block; }
+      #sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        transform: translateX(-100%);
+        transition: transform 0.2s ease;
+      }
+      #sidebar.open { transform: translateX(0); }
+    }
   </style>
 </head>
 <body>
-  <button id="mobileToggle" type="button">☰ Menü / Filtre</button>
+  <button id="mobileToggle" type="button">Menü</button>
 
   <aside id="sidebar">
-    <div>
-      <h1>Firma Ziyaret Haritası</h1>
-      <div class="sub">iOS &amp; Android PWA • Soft Açık Gri Harita • Google Maps Rota</div>
+    <h2>İstanbul Firma Haritası</h2>
+    <div class="small" id="roleBadge">Kullanıcı girişi ile portföyünüz yüklenir.</div>
+
+    <label for="usernameInput">Kullanıcı Adı (ör: zeycan.fazla1 veya ilayda.mazi1)</label>
+    <div class="row">
+      <input id="usernameInput" type="text" placeholder="isim.soyisim veya isim.soyisim1" />
+      <button id="loginBtn" type="button" style="margin-top:0; width:auto; padding:8px 14px;">Aç</button>
     </div>
 
-    <div class="card">
-      <div class="card-title">1. Harita Altyapısı</div>
-      <label for="providerSelect">Sağlayıcı</label>
-      <select id="providerSelect">
-        <option value="leaflet" selected>Soft Açık Gri Harita (Ücretsiz / Anahtarsız)</option>
-        <option value="google">Google Maps API (Anahtar Gerekir)</option>
-      </select>
-      <div id="googleKeyBox" style="display:none; margin-top:8px;">
-        <label for="googleApiKey">Google Maps API Key</label>
-        <input type="text" id="googleApiKey" placeholder="AIzaSy..." />
-      </div>
-    </div>
+    <label for="searchInput">Firma / Adres Ara</label>
+    <input id="searchInput" type="text" placeholder="Kod, firma adı veya sokak/ilçe..." />
 
-    <div class="card">
-      <div class="card-title">2. Aylık Veri (CSV veya Yapıştır)</div>
-      <label for="csvFile">CSV Yükle (Firma Kodu;Firma Adı;Fatura Adresi;Son Ziyaret)</label>
-      <input type="file" id="csvFile" accept=".csv,.txt" style="margin-bottom:8px;" />
+    <label for="bucketFilter">Ziyaret Durumu</label>
+    <select id="bucketFilter">
+      <option value="ALL">Tümü</option>
+      <option value="NEVER">Hiç Ziyaret Edilmemiş</option>
+      <option value="OVER_90">90+ Gün</option>
+      <option value="61_90">61-90 Gün</option>
+      <option value="31_60">31-60 Gün</option>
+      <option value="0_30">0-30 Gün</option>
+    </select>
+
+    <div id="adminPanel" style="display:none; margin-top:12px; padding-top:12px; border-top:1px solid #e2e8f0;">
+      <label for="targetUserInput">Yüklenecek Hedef Kullanıcı Adı</label>
+      <input id="targetUserInput" type="text" placeholder="ör: ilayda.mazi1 veya zeycan.fazla1" />
+
+      <label for="rawInput">Veri (Kod;Firma Adı;Adres;Son Ziyaret)</label>
       <textarea id="rawInput"></textarea>
-      <div class="row" style="margin-top:8px;">
-        <button id="loadBtn" type="button" style="flex:1;">Haritayı Güncelle</button>
-        <button id="sampleBtn" type="button" class="secondary">Örnek Veri</button>
-      </div>
-      <div id="statusText" class="status" style="margin-top:8px;">Hazır.</div>
-    </div>
 
-    <div class="card">
-      <div class="card-title">3. Filtreleme</div>
-      <label for="searchInput">Firma Kodu / Adı / Adres Ara</label>
-      <input type="text" id="searchInput" placeholder="Örn: 138778 veya Azerbaycan Cad" style="margin-bottom:8px;" />
+      <label for="csvFile">veya CSV / TXT Dosya Seç</label>
+      <input id="csvFile" type="file" accept=".csv,.txt" />
 
-      <label for="bucketFilter">Ziyaret Durumu</label>
-      <select id="bucketFilter">
-        <option value="ALL">Tümü</option>
-        <option value="0-60">0 - 60 Gün (Siyah)</option>
-        <option value="61-90">61 - 90 Gün (Sarı)</option>
-        <option value="91-180">91 - 180 Gün (Mavi)</option>
-        <option value="181+">181+ Gün (Kırmızı)</option>
-        <option value="NEVER">Hiç Ziyaret Edilmemiş (Mor)</option>
-      </select>
-    </div>
-
-    <div class="card">
-      <div class="card-title">4. Renk Anahtarı</div>
-      <div class="legend-item">
-        <span class="legend-left"><span class="dot" style="background:#111827;"></span>0 - 60 Gün</span>
-        <strong>Siyah</strong>
-      </div>
-      <div class="legend-item">
-        <span class="legend-left"><span class="dot" style="background:#eab308;"></span>61 - 90 Gün</span>
-        <strong>Sarı</strong>
-      </div>
-      <div class="legend-item">
-        <span class="legend-left"><span class="dot" style="background:#2563eb;"></span>91 - 180 Gün</span>
-        <strong>Mavi</strong>
-      </div>
-      <div class="legend-item">
-        <span class="legend-left"><span class="dot" style="background:#dc2626;"></span>181+ Gün</span>
-        <strong>Kırmızı</strong>
-      </div>
-      <div class="legend-item">
-        <span class="legend-left"><span class="dot" style="background:#7c3aed;"></span>Hiç Ziyaret Yok</span>
-        <strong>Mor</strong>
+      <div class="row">
+        <button id="loadBtn" type="button">Haritaya İşle</button>
+        <button id="exportJsonBtn" type="button" class="secondary">JSON İndir</button>
       </div>
     </div>
 
-    <div id="unmatchedContainer" class="unmatched-box" style="display:none;"></div>
+    <div class="status" id="statusText">Hazır.</div>
+    <div class="unmatched" id="unmatchedContainer"></div>
   </aside>
 
   <main id="map"></main>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
+    const ADMIN_USERNAME = "zeycan.fazla1";
+    const GEO_CACHE_KEY = "ist_pwa_geo_cache_v2";
+
     const BUCKET_CONFIG = {
-      "0-60":   { label: "0-60 Gün", color: "#111827", priority: 5 },
-      "61-90":  { label: "61-90 Gün", color: "#eab308", priority: 4 },
-      "91-180": { label: "91-180 Gün", color: "#2563eb", priority: 3 },
-      "181+":   { label: "181+ Gün", color: "#dc2626", priority: 2 },
-      "NEVER":  { label: "Hiç Ziyaret Yok", color: "#7c3aed", priority: 1 }
+      NEVER:   { label: "Hiç",      color: "#7c3aed", priority: 5 },
+      OVER_90: { label: "90+ Gün",  color: "#dc2626", priority: 4 },
+      "61_90": { label: "61-90 Gün",color: "#f59e0b", priority: 3 },
+      "31_60": { label: "31-60 Gün",color: "#0284c7", priority: 2 },
+      "0_30":  { label: "0-30 Gün", color: "#16a34a", priority: 1 }
     };
 
-    const SAMPLE_DATA = [
-      "138778;Kuzey Lojistik;Azerbaycan Cad 14 15 Çankaya Ankara;2026-11-20",
-      "138779;Marmara Yazılım;Azerbaycan Cad 14 8 Çankaya Ankara;2026-04-01",
-      "450;Ege Gıda;Büyükdere Cad No 102 Kat 4 Şişli İstanbul;2026-09-25",
-      "9823;Anadolu Makine;İstiklal Cad 25 3 Beyoğlu İstanbul;2026-01-15",
-      "105001;Trakya Ambalaj;Vatan Cad 88 12 Fatih İstanbul;"
-    ].join("\n");
+    const ISTANBUL_DISTRICTS = new Set([
+      "adalar", "atasehir", "avcilar", "bagcilar", "bahcelievler", "bakirkoy",
+      "basaksehir", "bayrampasa", "besiktas", "beykoz", "beylikduzu", "beyoglu",
+      "buyukcekmece", "catalca", "cekmekoy", "esenler", "esenyurt", "eyupsultan",
+      "fatih", "gaziosmanpasa", "gungoren", "kadikoy", "kagithane", "kartal",
+      "kucukcekmece", "maltepe", "pendik", "sancaktepe", "sariyer", "silivri",
+      "sisli", "sultanbeyli", "sultangazi", "tuzla", "umraniye", "uskudar", "zeytinburnu"
+    ]);
 
-    let allRecords = [];
-    let groupedPins = [];
+    const SAMPLE_DATA = `450;Ege Gıda;Büyükdere Cad No 102 Kat 4 Şişli İstanbul;2026-09-25
+451;Anadolu Lojistik;Bağdat Cad No 210 Kadıköy İstanbul;2026-11-20`;
+
     let leafletMap = null;
     let leafletLayerGroup = null;
+    let activeRecords = [];
+    let groupedPins = [];
+    let geoCache = loadGeoCache();
 
-    function getVisitBucket(dateStr) {
-      if (!dateStr || !dateStr.trim()) return { key: "NEVER", days: null };
-      const parsed = new Date(dateStr.trim());
-      if (isNaN(parsed.getTime())) return { key: "NEVER", days: null };
-      const diffMs = Date.now() - parsed.getTime();
-      const days = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
-      if (days <= 60) return { key: "0-60", days };
-      if (days <= 90) return { key: "61-90", days };
-      if (days <= 180) return { key: "91-180", days };
-      return { key: "181+", days };
-    }
-
-    function cleanAddressForGrouping(rawAddress) {
-      let addr = (rawAddress || "").toLowerCase().trim();
-
-      // Önce kat, daire, iç kapı, ofis ve blok gibi detayları temizle (bina numarasını koru)
-      addr = addr.replace(
-        /\b(iç\s*kapı(\s*no)?|daire|d\.?|kat|k\.?|ofis|blok\s*no)\s*:?\s*[a-zçğıöşü0-9\-/]+\b/gi,
-        " "
-      );
-
-      // Cadde/sokak/mahalle kısaltmalarını ve "no" ifadesini sadeleştir
-      addr = addr
-        .replace(/\bmahallesi\b|\bmah\.?\b/g, "mah")
-        .replace(/\bcaddesi\b|\bcad\.?\b|\bcd\.?\b/g, "cad")
-        .replace(/\bsokağı\b|\bsokagi\b|\bsok\.?\b|\bsk\.?\b/g, "sok")
-        .replace(/\bno\.?\b/g, " ")
-        .replace(/[.,/\\-]+/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-
-      return addr;
-    }
-
-    function parseInputText(text) {
-      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-      const records = [];
-      for (const line of lines) {
-        const sep = line.includes(";") ? ";" : ",";
-        const parts = line.split(sep).map(p => p.trim());
-        if (parts.length < 3) continue;
-        const [rawCode, name, address, lastVisit = ""] = parts;
-        const code = rawCode.replace(/\s+/g, "");
-        if (!/^\d{3,}$/.test(code)) continue;
-        const bucket = getVisitBucket(lastVisit);
-        const normalizedKey = cleanAddressForGrouping(address);
-        records.push({
-          code,
-          name,
-          address,
-          lastVisit: lastVisit || "Kayıt yok",
-          bucketKey: bucket.key,
-          days: bucket.days,
-          normalizedKey
-        });
+    function loadGeoCache() {
+      try {
+        return JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || "{}");
+      } catch {
+        return {};
       }
-      return records;
     }
-const ISTANBUL_MAJOR_STREETS = {
-      "buyukdere": { lat: 41.0785, lng: 29.0105, label: "Büyükdere Cad, Şişli / İstanbul" },
-      "bagdat": { lat: 40.9635, lng: 29.0645, label: "Bağdat Cad, Kadıköy / İstanbul" },
-      "istiklal": { lat: 41.0335, lng: 28.9784, label: "İstiklal Cad, Beyoğlu / İstanbul" },
-      "halaskargazi": { lat: 41.0525, lng: 28.9875, label: "Halaskargazi Cad, Şişli / İstanbul" },
-      "barbaros": { lat: 41.0560, lng: 29.0145, label: "Barbaros Bulvarı, Beşiktaş / İstanbul" },
-      "vatan": { lat: 41.0185, lng: 28.9325, label: "Adnan Menderes Bulvarı (Vatan Cad), Fatih / İstanbul" },
-      "millet": { lat: 41.0135, lng: 28.9360, label: "Millet Cad, Fatih / İstanbul" },
-      "e5": { lat: 41.0120, lng: 28.8850, label: "D-100 (E-5) Hattı, İstanbul" },
-      "tem": { lat: 41.0880, lng: 28.9850, label: "TEM Otoyolu Hattı, İstanbul" }
-    };
+
+    function saveGeoCache() {
+      try {
+        localStorage.setItem(GEO_CACHE_KEY, JSON.stringify(geoCache));
+      } catch {}
+    }
+
+    function normalizeUsername(raw) {
+      return (raw || "")
+        .trim()
+        .toLowerCase()
+        .replace(/ğ/g, "g")
+        .replace(/ü/g, "u")
+        .replace(/ş/g, "s")
+        .replace(/ı/g, "i")
+        .replace(/i̇/g, "i")
+        .replace(/ö/g, "o")
+        .replace(/ç/g, "c")
+        .replace(/\s+/g, "");
+    }
 
     function normalizeTr(str) {
       return (str || "")
@@ -360,161 +238,190 @@ const ISTANBUL_MAJOR_STREETS = {
         .trim();
     }
 
-    async function geocodeAddressArcGIS(query) {
+    function hasWholeWord(haystack, word) {
+      if (!haystack || !word) return false;
+      const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return new RegExp(`(?:^|\\s)${escaped}(?:\\s|$)`).test(haystack);
+    }
+
+    function computeBucket(lastVisitStr) {
+      if (!lastVisitStr) return { days: null, bucketKey: "NEVER" };
+      const dt = new Date(lastVisitStr.trim());
+      if (Number.isNaN(dt.getTime())) return { days: null, bucketKey: "NEVER" };
+      const diffDays = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 86400000));
+      if (diffDays > 90) return { days: diffDays, bucketKey: "OVER_90" };
+      if (diffDays >= 61) return { days: diffDays, bucketKey: "61_90" };
+      if (diffDays >= 31) return { days: diffDays, bucketKey: "31_60" };
+      return { days: diffDays, bucketKey: "0_30" };
+    }
+
+    function cleanAddressForSearch(rawAddress) {
+      const cleaned = (rawAddress || "")
+        .replace(/\b(iç\s*kapı(\s*no)?|ic\s*kapi(\s*no)?|daire|d\.?|kat|k\.?|ofis|blok(\s*no)?|no\.?)\s*:?\s*[a-zçğıöşü0-9\-/]+\b/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const norm = normalizeTr(cleaned);
+      return norm.includes("istanbul") ? cleaned : `${cleaned} İstanbul`.trim();
+    }
+
+    function parseInputText(text) {
+      const lines = (text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const rows = [];
+      for (const line of lines) {
+        const parts = line.split(/[;\t]/).map(p => p.trim());
+        if (parts.length < 3) continue;
+        const code = parts[0];
+        const name = parts[1];
+        const address = parts[2];
+        const lastVisit = parts[3] || "";
+        const { days, bucketKey } = computeBucket(lastVisit);
+        const searchAddr = cleanAddressForSearch(address);
+        rows.push({
+          code,
+          name,
+          address,
+          lastVisit,
+          days,
+          bucketKey,
+          searchAddr,
+          normKey: normalizeTr(searchAddr)
+        });
+      }
+      return rows;
+    }
+
+    async function geocodeAddressStrict(rawAddress) {
+      const searchAddr = cleanAddressForSearch(rawAddress);
+      const normKey = normalizeTr(searchAddr);
+      if (!normKey) return null;
+
+      if (geoCache[normKey]) {
+        return geoCache[normKey];
+      }
+
+      const stopWords = new Set([
+        "cad", "cadde", "caddesi", "sok", "sokak", "sokagi",
+        "mah", "mahalle", "mahallesi", "bul", "bulvar", "bulvari",
+        "istanbul", "turkiye", "turkey"
+      ]);
+
+      const tokens = normKey.split(" ").filter(t => t.length > 1 && !stopWords.has(t));
+      const numbers = tokens.filter(t => /^\d+$/.test(t));
+      const words = tokens.filter(t => !/^\d+$/.test(t));
+      const requestedDistricts = words.filter(w => ISTANBUL_DISTRICTS.has(w));
+      const streetWords = words.filter(w => !ISTANBUL_DISTRICTS.has(w));
+
       try {
-        const raw = (query || "").trim();
-        if (!raw) return null;
-
-        // Kat, daire, iç kapı, blok, ofis detaylarını temizle
-        const cleaned = raw
-          .replace(/\b(iç\s*kapı(\s*no)?|ic\s*kapi(\s*no)?|daire|d\.?|kat|k\.?|ofis|blok\s*no)\s*:?\s*[a-zçğıöşü0-9\-/]+\b/gi, " ")
-          .replace(/\bno\.?\b/gi, " ")
-          .replace(/\s+/g, " ")
-          .trim();
-
-        const lowerNorm = normalizeTr(cleaned);
-        if (!lowerNorm.includes("istanbul")) return null;
-
-        const stopWords = new Set([
-          "cad", "cadde", "caddesi", "sok", "sokak", "sokagi",
-          "mah", "mahalle", "mahallesi", "bul", "bulvar", "bulvari",
-          "istanbul", "turkiye", "turkey"
-        ]);
-
-        const tokens = lowerNorm.split(" ").filter(t => t.length > 1 && !stopWords.has(t));
-        const numbers = tokens.filter(t => /^\d+$/.test(t));
-        const words = tokens.filter(t => !/^\d+$/.test(t));
-
-        // 1) ArcGIS sorgusu (İstanbul bounding box içinde)
         const bbox = "27.95,40.80,29.95,41.60";
-        const arcUrl = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=10&countryCode=TUR&searchExtent=${encodeURIComponent(bbox)}&outFields=Match_addr,Addr_type,City,Subregion,Region,District&singleLine=${encodeURIComponent(cleaned)}`;
-
+        const arcUrl = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=10&countryCode=TUR&searchExtent=${encodeURIComponent(bbox)}&outFields=Match_addr,Addr_type,City,Subregion,Region,District&singleLine=${encodeURIComponent(searchAddr)}`;
         const res = await fetch(arcUrl);
+
         if (res.ok) {
           const data = await res.json();
-          if (data.candidates && data.candidates.length > 0) {
-            const ranked = data.candidates
-              .map(cand => {
-                const lat = cand.location?.y;
-                const lng = cand.location?.x;
-                if (typeof lat !== "number" || typeof lng !== "number") return null;
+          const ranked = (data.candidates || [])
+            .map(cand => {
+              const lat = cand.location?.y;
+              const lng = cand.location?.x;
+              if (typeof lat !== "number" || typeof lng !== "number") return null;
+              if (lat < 40.80 || lat > 41.60 || lng < 27.95 || lng > 29.95) return null;
 
-                const inBox = lat >= 40.80 && lat <= 41.60 && lng >= 27.95 && lng <= 29.95;
-                if (!inBox) return null;
+              const attrs = cand.attributes || {};
+              const rawMatch = cand.address || attrs.Match_addr || "";
+              const matchAddr = normalizeTr(rawMatch);
+              const subregion = normalizeTr(attrs.Subregion || attrs.District || "");
+              const fullText = `${matchAddr} ${subregion}`;
 
-                const attrs = cand.attributes || {};
-                const matchAddrRaw = cand.address || attrs.Match_addr || "";
-                const matchAddr = normalizeTr(matchAddrRaw);
-                const subregion = normalizeTr(attrs.Subregion || attrs.District || "");
-                const fullText = `${matchAddr} ${subregion}`;
+              if (!hasWholeWord(fullText, "istanbul")) return null;
 
-                if (!fullText.includes("istanbul")) return null;
+              let score = cand.score || 0;
+              let districtMatched = requestedDistricts.length === 0;
+              let streetMatched = streetWords.length === 0;
 
-                let score = cand.score || 0;
-                let matchedWordCount = 0;
-
-                for (const w of words) {
-                  const hitSub = subregion.includes(w);
-                  const hitAddr = matchAddr.includes(w);
-                  if (hitSub) {
-                    score += 45;
-                    matchedWordCount++;
-                  } else if (hitAddr) {
-                    score += 35;
-                    matchedWordCount++;
-                  } else {
-                    score -= 40;
-                  }
+              for (const dist of requestedDistricts) {
+                if (hasWholeWord(fullText, dist)) {
+                  score += 80;
+                  districtMatched = true;
+                } else {
+                  score -= 180;
                 }
+              }
 
-                for (const num of numbers) {
-                  const re = new RegExp(`\\b${num}\\b`);
-                  if (re.test(matchAddr)) {
-                    score += 15;
-                  }
+              for (const sw of streetWords) {
+                if (hasWholeWord(fullText, sw)) {
+                  score += 45;
+                  streetMatched = true;
+                } else {
+                  score -= 40;
                 }
+              }
 
-                return {
-                  lat,
-                  lng,
-                  matchedAddress: matchAddrRaw,
-                  score,
-                  matchedWordCount
-                };
-              })
-              .filter(Boolean);
+              for (const num of numbers) {
+                if (hasWholeWord(matchAddr, num)) score += 15;
+              }
 
-            ranked.sort((a, b) => b.score - a.score);
+              return { lat, lng, matchedAddress: rawMatch, score, districtMatched, streetMatched };
+            })
+            .filter(Boolean);
 
-            if (ranked.length > 0 && ranked[0].matchedWordCount > 0 && ranked[0].score >= 55) {
-              return {
-                lat: ranked[0].lat,
-                lng: ranked[0].lng,
-                matchedAddress: ranked[0].matchedAddress
-              };
-            }
+          ranked.sort((a, b) => b.score - a.score);
+          const best = ranked[0];
+          if (best && best.districtMatched && (best.streetMatched || requestedDistricts.length > 0) && best.score >= 75) {
+            const result = { lat: best.lat, lng: best.lng, matchedAddress: best.matchedAddress };
+            geoCache[normKey] = result;
+            saveGeoCache();
+            return result;
           }
         }
 
-        // 2) Yedek: OpenStreetMap Nominatim (İstanbul sınır kutusu içinde)
-        const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=tr&viewbox=27.95,41.60,29.95,40.80&bounded=1&q=${encodeURIComponent(cleaned)}`;
-        const nomRes = await fetch(nomUrl, {
-          headers: { "Accept": "application/json" }
-        });
-
+        const nomUrl = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=tr&viewbox=27.95,41.60,29.95,40.80&bounded=1&q=${encodeURIComponent(searchAddr)}`;
+        const nomRes = await fetch(nomUrl, { headers: { "Accept": "application/json" } });
         if (nomRes.ok) {
-          const nomList = await nomRes.json();
-          if (Array.isArray(nomList) && nomList.length > 0) {
-            const nomRanked = nomList
-              .map(item => {
-                const lat = parseFloat(item.lat);
-                const lng = parseFloat(item.lon);
-                if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
-                const disp = normalizeTr(item.display_name || "");
-                let score = 40;
-                let matchedWordCount = 0;
-                for (const w of words) {
-                  if (disp.includes(w)) {
-                    score += 30;
-                    matchedWordCount++;
-                  } else {
-                    score -= 25;
-                  }
+          const list = await nomRes.json();
+          const nomRanked = (Array.isArray(list) ? list : [])
+            .map(item => {
+              const lat = parseFloat(item.lat);
+              const lng = parseFloat(item.lon);
+              if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
+              const disp = normalizeTr(item.display_name || "");
+              let score = 45;
+              let districtMatched = requestedDistricts.length === 0;
+              let streetMatched = streetWords.length === 0;
+
+              for (const dist of requestedDistricts) {
+                if (hasWholeWord(disp, dist)) {
+                  score += 70;
+                  districtMatched = true;
+                } else {
+                  score -= 160;
                 }
-                return {
-                  lat,
-                  lng,
-                  matchedAddress: item.display_name || "",
-                  score,
-                  matchedWordCount
-                };
-              })
-              .filter(Boolean);
+              }
 
-            nomRanked.sort((a, b) => b.score - a.score);
-            if (nomRanked.length > 0 && nomRanked[0].matchedWordCount > 0 && nomRanked[0].score >= 50) {
-              return {
-                lat: nomRanked[0].lat,
-                lng: nomRanked[0].lng,
-                matchedAddress: nomRanked[0].matchedAddress
-              };
-            }
-          }
-        }
+              for (const sw of streetWords) {
+                if (hasWholeWord(disp, sw)) {
+                  score += 35;
+                  streetMatched = true;
+                } else {
+                  score -= 30;
+                }
+              }
 
-        // 3) Son çare: Bilinen İstanbul ana caddeleri eşleşmesi
-        for (const [key, info] of Object.entries(ISTANBUL_MAJOR_STREETS)) {
-          if (lowerNorm.includes(key)) {
-            return {
-              lat: info.lat,
-              lng: info.lng,
-              matchedAddress: info.label
-            };
+              return { lat, lng, matchedAddress: item.display_name || "", score, districtMatched, streetMatched };
+            })
+            .filter(Boolean);
+
+          nomRanked.sort((a, b) => b.score - a.score);
+          const bestNom = nomRanked[0];
+          if (bestNom && bestNom.districtMatched && (bestNom.streetMatched || requestedDistricts.length > 0) && bestNom.score >= 65) {
+            const result = { lat: bestNom.lat, lng: bestNom.lng, matchedAddress: bestNom.matchedAddress };
+            geoCache[normKey] = result;
+            saveGeoCache();
+            return result;
           }
         }
       } catch (err) {
-        console.error("Geocoding hatası:", err);
+        console.error("Geocode hatası:", err);
       }
+
       return null;
     }
 
@@ -543,34 +450,49 @@ const ISTANBUL_MAJOR_STREETS = {
       return best.color;
     }
 
-    function buildGoogleMapsDirectionsUrl(lat, lng) {
-      return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
+    function buildGroupsFromRecords(records) {
+      const map = new Map();
+      for (const rec of records) {
+        const key = rec.normKey || normalizeTr(rec.address);
+        if (!map.has(key)) {
+          map.set(key, {
+            key,
+            address: rec.address,
+            searchAddr: rec.searchAddr || cleanAddressForSearch(rec.address),
+            companies: [],
+            coords: (typeof rec.lat === "number" && typeof rec.lng === "number")
+              ? { lat: rec.lat, lng: rec.lng, matchedAddress: rec.matchedAddress || rec.address }
+              : null
+          });
+        }
+        map.get(key).companies.push(rec);
+      }
+      return Array.from(map.values());
     }
 
     function renderMarkers() {
       initLeaflet();
       leafletLayerGroup.clearLayers();
 
-      const search = document.getElementById("searchInput").value.trim().toLowerCase();
-      const bucketFilter = document.getElementById("bucketFilter").value;
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const bucket = document.getElementById("bucketFilter").value;
       const bounds = [];
 
       for (const group of groupedPins) {
         if (!group.coords) continue;
-        const matchingCompanies = group.companies.filter(c => {
-          const bucketOk = bucketFilter === "ALL" || c.bucketKey === bucketFilter;
-          const searchOk = !search ||
-            c.code.toLowerCase().includes(search) ||
-            c.name.toLowerCase().includes(search) ||
-            c.address.toLowerCase().includes(search);
-          return bucketOk && searchOk;
+        const matching = group.companies.filter(c => {
+          const bOk = bucket === "ALL" || c.bucketKey === bucket;
+          const sOk = !q ||
+            (c.code || "").toLowerCase().includes(q) ||
+            (c.name || "").toLowerCase().includes(q) ||
+            (c.address || "").toLowerCase().includes(q);
+          return bOk && sOk;
         });
+        if (!matching.length) continue;
 
-        if (!matchingCompanies.length) continue;
-
-        const color = getGroupDominantColor(matchingCompanies);
+        const color = getGroupDominantColor(matching);
         const marker = L.circleMarker([group.coords.lat, group.coords.lng], {
-          radius: matchingCompanies.length > 1 ? 11 : 8,
+          radius: matching.length > 1 ? 11 : 8,
           fillColor: color,
           color: "#ffffff",
           weight: 2,
@@ -578,16 +500,14 @@ const ISTANBUL_MAJOR_STREETS = {
           fillOpacity: 0.94
         });
 
-        const directionsUrl = buildGoogleMapsDirectionsUrl(group.coords.lat, group.coords.lng);
-        const foundLabel = group.coords.matchedAddress || matchingCompanies[0].address;
+        const dirUrl = `https://www.google.com/maps/dir/?api=1&destination=${group.coords.lat},${group.coords.lng}&travelmode=driving`;
+        const foundText = group.coords.matchedAddress || group.address;
 
         const popupHtml = `
           <div style="min-width:230px; max-height:270px; overflow-y:auto;">
-            <div style="font-weight:700; margin-bottom:6px;">
-              Adres Grubu (${matchingCompanies.length} Firma)
-            </div>
-            ${matchingCompanies.map(c => {
-              const cfg = BUCKET_CONFIG[c.bucketKey];
+            <div style="font-weight:700; margin-bottom:6px;">Adres Grubu (${matching.length} Firma)</div>
+            ${matching.map(c => {
+              const cfg = BUCKET_CONFIG[c.bucketKey] || BUCKET_CONFIG["NEVER"];
               return `
                 <div class="popup-company">
                   <div>
@@ -596,17 +516,15 @@ const ISTANBUL_MAJOR_STREETS = {
                   </div>
                   <div style="font-size:12px; color:#334155; margin-top:3px;">${c.address}</div>
                   <div style="font-size:11px; color:#64748b; margin-top:2px;">
-                    Son Ziyaret: ${c.lastVisit}${c.days !== null ? ` (${c.days} gün önce)` : ""}
+                    Son Ziyaret: ${c.lastVisit || "-"}${c.days !== null ? ` (${c.days} gün önce)` : ""}
                   </div>
                 </div>
               `;
             }).join("")}
             <div style="font-size:11px; color:#64748b; margin-top:6px;">
-              Bulunan: ${foundLabel} (${group.coords.lat.toFixed(5)}, ${group.coords.lng.toFixed(5)})
+              Bulunan: ${foundText} (${group.coords.lat.toFixed(5)}, ${group.coords.lng.toFixed(5)})
             </div>
-            <a class="dir-btn" href="${directionsUrl}" target="_blank" rel="noopener noreferrer">
-              Yol Tarifi (Google Maps)
-            </a>
+            <a class="dir-btn" href="${dirUrl}" target="_blank" rel="noopener noreferrer">Yol Tarifi (Google Maps)</a>
           </div>
         `;
 
@@ -620,95 +538,182 @@ const ISTANBUL_MAJOR_STREETS = {
       }
     }
 
-    async function processAndRender() {
-      const provider = document.getElementById("providerSelect").value;
-      const apiKey = document.getElementById("googleApiKey").value.trim();
-
-      if (provider === "google" && !apiKey) {
-        alert("Google Maps modunu kullanmak için API Key girmen gerekiyor. Şimdilik Soft Açık Gri Harita modunda devam edebilirsin.");
-        document.getElementById("providerSelect").value = "leaflet";
-        document.getElementById("googleKeyBox").style.display = "none";
+    async function loadUserPortfolio(rawUsername) {
+      const normUser = normalizeUsername(rawUsername);
+      if (!normUser) {
+        document.getElementById("statusText").textContent = "Lütfen bir kullanıcı adı girin.";
+        return;
       }
 
-      const text = document.getElementById("rawInput").value;
-      allRecords = parseInputText(text);
+      const isAdmin = normUser === normalizeUsername(ADMIN_USERNAME);
+      document.getElementById("adminPanel").style.display = isAdmin ? "block" : "none";
+      document.getElementById("roleBadge").textContent = isAdmin
+        ? `Yönetici Modu: ${normUser} (Veri yükleme ve JSON dışa aktarma aktif)`
+        : `Kullanıcı Modu (Salt Okunur): ${normUser}`;
 
-      const groupsMap = new Map();
-      for (const rec of allRecords) {
-        const key = rec.normalizedKey || rec.address.toLowerCase();
-        if (!groupsMap.has(key)) {
-          groupsMap.set(key, { key, queryAddress: rec.normalizedKey || rec.address, companies: [], coords: null });
+      if (isAdmin && !document.getElementById("targetUserInput").value.trim()) {
+        document.getElementById("targetUserInput").value = normUser;
+      }
+
+      document.getElementById("statusText").textContent = `${normUser} verileri yükleniyor...`;
+      let records = [];
+
+      try {
+        const res = await fetch(`./data/${encodeURIComponent(normUser)}.json?t=${Date.now()}`);
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json)) {
+            records = json.map(item => {
+              const comp = computeBucket(item.lastVisit);
+              return {
+                code: item.code || "",
+                name: item.name || "",
+                address: item.address || "",
+                lastVisit: item.lastVisit || "",
+                days: comp.days,
+                bucketKey: item.bucketKey || comp.bucketKey,
+                lat: item.lat,
+                lng: item.lng,
+                matchedAddress: item.matchedAddress || "",
+                searchAddr: cleanAddressForSearch(item.address || ""),
+                normKey: normalizeTr(cleanAddressForSearch(item.address || ""))
+              };
+            });
+          }
         }
-        groupsMap.get(key).companies.push(rec);
+      } catch {}
+
+      if (!records.length && isAdmin) {
+        records = parseInputText(document.getElementById("rawInput").value);
       }
 
-      groupedPins = Array.from(groupsMap.values());
-      const unmatched = [];
-      const statusEl = document.getElementById("statusText");
+      activeRecords = records;
+      groupedPins = buildGroupsFromRecords(activeRecords);
 
+      const unmatched = [];
       for (let i = 0; i < groupedPins.length; i++) {
         const g = groupedPins[i];
-        statusEl.textContent = `Adresler eşleştiriliyor (${i + 1}/${groupedPins.length})...`;
-        const coords = await geocodeAddressArcGIS(g.queryAddress);
-        if (coords) {
-          g.coords = coords;
-        } else {
-          unmatched.push(`${g.companies.map(c => c.code + " - " + c.name).join(", ")} (${g.queryAddress})`);
+        if (!g.coords) {
+          document.getElementById("statusText").textContent = `Konum aranıyor (${i + 1}/${groupedPins.length})...`;
+          const found = await geocodeAddressStrict(g.searchAddr);
+          if (found) {
+            g.coords = found;
+            for (const c of g.companies) {
+              c.lat = found.lat;
+              c.lng = found.lng;
+              c.matchedAddress = found.matchedAddress;
+            }
+          } else {
+            unmatched.push(`${g.companies.map(c => c.code + " - " + c.name).join(", ")} (${g.address})`);
+          }
         }
-        await new Promise(r => setTimeout(r, 350));
       }
 
-      const unmatchedBox = document.getElementById("unmatchedContainer");
+      const unBox = document.getElementById("unmatchedContainer");
       if (unmatched.length) {
-        unmatchedBox.style.display = "block";
-        unmatchedBox.innerHTML = `<strong>Konumu Bulunamayanlar:</strong><br/>${unmatched.join("<br/>")}`;
+        unBox.style.display = "block";
+        unBox.innerHTML = `<strong>Konumu Bulunamayanlar:</strong><br/>${unmatched.join("<br/>")}`;
       } else {
-        unmatchedBox.style.display = "none";
+        unBox.style.display = "none";
       }
 
-      statusEl.textContent = `${allRecords.length} firma, ${groupedPins.length} adres grubunda işlendi.`;
+      document.getElementById("statusText").textContent = `${normUser}: ${activeRecords.length} firma, ${groupedPins.length} adres grubu.`;
       renderMarkers();
-
-      if (window.innerWidth <= 768) {
-        document.getElementById("sidebar").classList.remove("open");
-      }
     }
 
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js").catch(() => {});
-      });
+    async function handleAdminProcess() {
+      const targetUser = normalizeUsername(document.getElementById("targetUserInput").value || ADMIN_USERNAME);
+      const parsed = parseInputText(document.getElementById("rawInput").value);
+      if (!parsed.length) {
+        document.getElementById("statusText").textContent = "İşlenecek geçerli satır bulunamadı.";
+        return;
+      }
+
+      const groups = buildGroupsFromRecords(parsed);
+      const unmatched = [];
+
+      for (let i = 0; i < groups.length; i++) {
+        const g = groups[i];
+        document.getElementById("statusText").textContent = `(${targetUser}) Adresler eşleştiriliyor (${i + 1}/${groups.length})...`;
+        const found = await geocodeAddressStrict(g.searchAddr);
+        if (found) {
+          g.coords = found;
+          for (const c of g.companies) {
+            c.lat = found.lat;
+            c.lng = found.lng;
+            c.matchedAddress = found.matchedAddress;
+          }
+        } else {
+          unmatched.push(`${g.companies.map(c => c.code + " - " + c.name).join(", ")} (${g.address})`);
+        }
+        await new Promise(r => setTimeout(r, 250));
+      }
+
+      activeRecords = parsed;
+      groupedPins = groups;
+
+      const unBox = document.getElementById("unmatchedContainer");
+      if (unmatched.length) {
+        unBox.style.display = "block";
+        unBox.innerHTML = `<strong>Konumu Bulunamayanlar:</strong><br/>${unmatched.join("<br/>")}`;
+      } else {
+        unBox.style.display = "none";
+      }
+
+      document.getElementById("statusText").textContent = `${targetUser} için ${activeRecords.length} firma işlendi. GitHub'a yüklemek için 'JSON İndir'e basın.`;
+      renderMarkers();
+    }
+
+    function exportCurrentJson() {
+      const targetUser = normalizeUsername(document.getElementById("targetUserInput").value || ADMIN_USERNAME);
+      const payload = activeRecords.map(r => ({
+        code: r.code,
+        name: r.name,
+        address: r.address,
+        lastVisit: r.lastVisit,
+        bucketKey: r.bucketKey,
+        lat: typeof r.lat === "number" ? r.lat : null,
+        lng: typeof r.lng === "number" ? r.lng : null,
+        matchedAddress: r.matchedAddress || ""
+      }));
+
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${targetUser}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
     }
 
     document.getElementById("mobileToggle").addEventListener("click", () => {
       document.getElementById("sidebar").classList.toggle("open");
     });
-
-    document.getElementById("providerSelect").addEventListener("change", (e) => {
-      document.getElementById("googleKeyBox").style.display = e.target.value === "google" ? "block" : "none";
+    document.getElementById("loginBtn").addEventListener("click", () => {
+      loadUserPortfolio(document.getElementById("usernameInput").value);
     });
-
-    document.getElementById("sampleBtn").addEventListener("click", () => {
-      document.getElementById("rawInput").value = SAMPLE_DATA;
+    document.getElementById("usernameInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") loadUserPortfolio(e.target.value);
     });
-
-    document.getElementById("loadBtn").addEventListener("click", processAndRender);
+    document.getElementById("loadBtn").addEventListener("click", handleAdminProcess);
+    document.getElementById("exportJsonBtn").addEventListener("click", exportCurrentJson);
     document.getElementById("searchInput").addEventListener("input", renderMarkers);
     document.getElementById("bucketFilter").addEventListener("change", renderMarkers);
-
     document.getElementById("csvFile").addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) return;
       const reader = new FileReader();
       reader.onload = (ev) => {
         document.getElementById("rawInput").value = ev.target.result;
-        processAndRender();
+        handleAdminProcess();
       };
       reader.readAsText(file, "utf-8");
     });
 
     document.getElementById("rawInput").value = SAMPLE_DATA;
+    document.getElementById("usernameInput").value = ADMIN_USERNAME;
     initLeaflet();
+    loadUserPortfolio(ADMIN_USERNAME);
   </script>
 </body>
 </html>
