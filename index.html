@@ -334,17 +334,28 @@
       return records;
     }
 
-   async function geocodeAddressArcGIS(query) {
+ async function geocodeAddressArcGIS(query) {
       try {
-        const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=3&countryCode=TUR&singleLine=${encodeURIComponent(query)}`;
+        // Kat, daire, iç kapı, no gibi detayları sorgu metninden ayıkla
+        const cleanQuery = (query || "")
+          .replace(/\b(iç\s*kapı(\s*no)?|daire|d\.?|kat|k\.?|ofis|blok|no\.?)\s*:?\s*[a-zçğıöşü0-9\-/]+\b/gi, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+
+        const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=5&countryCode=TUR&outFields=Match_addr,Addr_type,City,Subregion&singleLine=${encodeURIComponent(cleanQuery)}`;
         const res = await fetch(url);
         if (!res.ok) return null;
         const data = await res.json();
+
         if (data.candidates && data.candidates.length > 0) {
           const best = data.candidates.reduce((prev, curr) =>
             (curr.score || 0) > (prev.score || 0) ? curr : prev
           );
-          return { lat: best.location.y, lng: best.location.x };
+          return {
+            lat: best.location.y,
+            lng: best.location.x,
+            matchedAddress: best.address || ""
+          };
         }
       } catch (err) {
         console.error("ArcGIS geocoding hatası:", err);
