@@ -400,7 +400,7 @@
       return rows;
     }
 
-  async function geocodeAddressStrict(rawAddress) {
+async function geocodeAddressStrict(rawAddress) {
   const searchAddr = cleanAddressForSearch(rawAddress);
   const normKey = normalizeTr(searchAddr);
   if (!normKey) return null;
@@ -414,9 +414,9 @@
   ]);
 
   const tokens = normKey.split(" ").filter(t => t.length > 1 && !stopWords.has(t));
-const words = tokens.filter(t => !/^\d+$/.test(t));
-const requestedDistricts = words.filter(w => ISTANBUL_DISTRICTS.has(w));
-const streetWords = words.filter(w => !ISTANBUL_DISTRICTS.has(w) && w.length >= 3);
+  const words = tokens.filter(t => !/^\d+$/.test(t));
+  const requestedDistricts = words.filter(w => ISTANBUL_DISTRICTS.has(w));
+  const streetWords = words.filter(w => !ISTANBUL_DISTRICTS.has(w) && w.length >= 3);
 
   function scoreAndFilterCandidates(rawList, extractCoords, extractLabel, extractSubregion, baseScoreOffset = 0) {
     return (rawList || [])
@@ -434,12 +434,133 @@ const streetWords = words.filter(w => !ISTANBUL_DISTRICTS.has(w) && w.length >= 
 
         if (!hasWholeWord(fullText, "istanbul")) return null;
 
-        // Adreste ilçe belirtilmişse adayda MUTLAKA tam kelime olarak bulunmalı
         for (const dist of requestedDistricts) {
           if (!hasWholeWord(fullText, dist)) {
             return null;
           }
         }
+
+        let score = (typeof item.score === "number" ? item.score : 75) + baseScoreOffset;
+        let matchedStreetCount = 0;
+
+        for (const dist of requestedDistricts) {
+          if (hasWholeWord(fullText, dist)) {
+            score += 80;
+          }
+        }
+
+        for (const sw of streetWords) {
+          if (hasWholeWord(fullText, sw)) {
+            score += 40;
+            matchedStreetCount += 1;
+          } else {
+            score -= 20;
+          }
+        }
+
+        if (streetWords.length > 0 && matchedStreetCount === 0) {
+          return null;
+        }
+
+        return {
+          lat,
+          lng,
+          matchedAddress: rawMatch,
+          score,
+          districtMatched: true,
+          streetMatched: streetWords.length === 0 || matchedStreetCount > 0
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.score - a.score);
+  }
+
+  async function queryArcGis(queryText, minScore = 70) {
+    const bbox = "27.95,40.80,29.95,41.60";
+    const arcUrl =
+      `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates` +
+      `?f=json&maxLocations=10&countryCode=TUR` +
+      `&searchExtent=${encodeURIComponent(bbox)}` +
+      `&outFields=Match_addr,Addr_type,City,Subregion,Region,District` +
+      `&singleLine=${encodeURIComponent(queryText)}`;
+
+    const res = await fetch(arcUrl);
+    if (!res.ok) return null;
+    const data = await res.json();
+
+    const ranked = scoreAndFilterCandidates(
+      data.candidates,
+      c => (c.location ? { lat: c.location.y, lng: c.location.x } : null),
+      c => c.address || c.attributes?.Match_addr || "",
+      c => `${c.attributes?.Subregion || ""} ${c.attributes?.District || ""}`,
+      0
+    );
+
+    const best = ranked[0];
+    if (best && best.districtMatched && best.streetMatched && best.score >= minScore) {
+      return { lat: best.lat, lng: best.lng, matchedAddress: best.matchedAddress };
+    }
+    return null;
+  }
+
+  async function queryNominatim(queryText) {
+    const viewbox = "27.95,41.60,29.95,40.80";
+    const url =
+      `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=tr` +
+      `&bounded=1&viewbox=${encodeURIComponent(viewbox)}` +
+      `&q=${encodeURIComponent(queryText)}`;
+
+    const res = await fetch(url, {
+      headers: { "Accept": "application/json" }
+    });
+    if (!res.ok) return null;
+    const list = await res.json();
+
+    const ranked = scoreAndFilterCandidates(
+      list,
+      item => ({ lat: Number(item.lat), lng: Number(item.lon) }),
+      item => item.display_name || "",
+      () => "",
+      5
+    );
+
+    const best = ranked[0];
+    if (best && best.districtMatched && best.streetMatched && best.score >= 65) {
+      return { lat: best.lat, lng: best.lng, matchedAddress: best.matchedAddress };
+    }
+    return null;
+  }
+
+  try {
+    let result = await queryArcGis(searchAddr, 70);
+
+    if (!result && (streetWords.length > 0 || requestedDistricts.length > 0)) {
+      const compactQuery = [
+        ...streetWords.slice(0, 3),
+        ...requestedDistricts,
+        "İstanbul"
+      ].join(" ").trim();
+
+      if (compactQuery && normalizeTr(compactQuery) !== normKey) {
+        result = await queryArcGis(compactQuery, 65);
+      }
+    }
+
+    if (!result) {
+      result = await queryNominatim(searchAddr);
+    }
+
+    if (result) {
+      geoCache[normKey] = result;
+      saveGeoCache();
+      return result;
+    }
+  } catch (err) {
+    console.error("Geocode hatası:", err);
+  }
+
+  return null;
+}
 
         let score = (typeof item.score === "number" ? item.score : 75) + baseScoreOffset;
         let matchedStreetCount = 0;
