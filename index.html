@@ -561,33 +561,6 @@ async function geocodeAddressStrict(rawAddress) {
   return null;
 }
 
-  async function queryNominatim(queryText) {
-    const viewbox = "27.95,41.60,29.95,40.80";
-    const url =
-      `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=tr` +
-      `&bounded=1&viewbox=${encodeURIComponent(viewbox)}` +
-      `&q=${encodeURIComponent(queryText)}`;
-
-    const res = await fetch(url, {
-      headers: { "Accept": "application/json" }
-    });
-    if (!res.ok) return null;
-    const list = await res.json();
-
-    const ranked = scoreAndFilterCandidates(
-      list,
-      item => ({ lat: Number(item.lat), lng: Number(item.lon) }),
-      item => item.display_name || "",
-      () => "",
-      5
-    );
-
-    const best = ranked[0];
-    if (best && best.districtMatched && best.streetMatched && best.score >= 65) {
-      return { lat: best.lat, lng: best.lng, matchedAddress: best.matchedAddress };
-    }
-    return null;
-  }
 
   try {
     let result = await queryArcGis(searchAddr, 70);
