@@ -289,8 +289,14 @@
 
     function cleanAddressForGrouping(rawAddress) {
       let addr = (rawAddress || "").toLowerCase().trim();
-      addr = addr.replace(/\b(iç\s*kapı(\s*no)?|daire|d\.?|kat|k\.?|ofis|blok\s*no)\s*:?\s*[a-z0-9\-/]+\b/gi, " ");
-      addr = addr.replace(/(\b\d{1,4})\s+(\d{1,4})\b(?=\s*(?:[a-zçğıöşü]+\s*){0,3}$)/g, "$1");
+
+      // Önce kat, daire, iç kapı, ofis ve blok gibi detayları temizle (bina numarasını koru)
+      addr = addr.replace(
+        /\b(iç\s*kapı(\s*no)?|daire|d\.?|kat|k\.?|ofis|blok\s*no)\s*:?\s*[a-zçğıöşü0-9\-/]+\b/gi,
+        " "
+      );
+
+      // Cadde/sokak/mahalle kısaltmalarını ve "no" ifadesini sadeleştir
       addr = addr
         .replace(/\bmahallesi\b|\bmah\.?\b/g, "mah")
         .replace(/\bcaddesi\b|\bcad\.?\b|\bcd\.?\b/g, "cad")
@@ -299,6 +305,7 @@
         .replace(/[.,/\\-]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
+
       return addr;
     }
 
@@ -327,15 +334,17 @@
       return records;
     }
 
-    async function geocodeAddressArcGIS(query) {
+   async function geocodeAddressArcGIS(query) {
       try {
-        const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=1&countryCode=TUR&singleLine=${encodeURIComponent(query)}`;
+        const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=3&countryCode=TUR&singleLine=${encodeURIComponent(query)}`;
         const res = await fetch(url);
         if (!res.ok) return null;
         const data = await res.json();
         if (data.candidates && data.candidates.length > 0) {
-          const loc = data.candidates[0].location;
-          return { lat: loc.y, lng: loc.x };
+          const best = data.candidates.reduce((prev, curr) =>
+            (curr.score || 0) > (prev.score || 0) ? curr : prev
+          );
+          return { lat: best.location.y, lng: best.location.x };
         }
       } catch (err) {
         console.error("ArcGIS geocoding hatası:", err);
