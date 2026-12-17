@@ -561,36 +561,7 @@ async function geocodeAddressStrict(rawAddress) {
   return null;
 }
 
-        let score = (typeof item.score === "number" ? item.score : 75) + baseScoreOffset;
-        let matchedStreetCount = 0;
-
-        for (const sw of streetWords) {
-          if (hasWholeWord(fullText, sw)) {
-            score += 40;
-            matchedStreetCount += 1;
-          } else {
-            score -= 20;
-          }
-        }
-
-        // Cadde/sokak kelimesi varsa en az biri adayda geçmeli
-        if (streetWords.length > 0 && matchedStreetCount === 0) {
-          return null;
-        }
-
-        return {
-          lat,
-          lng,
-          matchedAddress: rawMatch,
-          score,
-          districtMatched: true,
-          streetMatched: streetWords.length === 0 || matchedStreetCount > 0
-        };
-      })
-      .filter(Boolean)
-      .sort((a, b) => b.score - a.score);
-  }
-
+      
   async function queryArcGis(queryText, minScore = 70) {
     const bbox = "27.95,40.80,29.95,41.60";
     const arcUrl =
