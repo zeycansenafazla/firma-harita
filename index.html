@@ -365,14 +365,23 @@ function initMap() {
   if (map) return true;
   if (typeof L === "undefined") { $("map").innerHTML = '<p style="padding:20px">Harita kütüphanesi yüklenemedi. İnternet bağlantısını / unpkg.com erişimini kontrol edin.</p>'; return false; }
   map = L.map("map", { minZoom: 9, maxBounds: [[40.6, 27.7], [41.8, 30.2]], maxBoundsViscosity: 0.8 }).setView([41.0082, 28.9784], 10);
-  const carto = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-    subdomains: "abcd", maxZoom: 19, attribution: "&copy; OpenStreetMap &copy; CARTO"
-  }).addTo(map);
-  carto.on("tileerror", () => {
+  // Ücretsiz, API anahtarı gerektirmeyen altlıklar
+  const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "&copy; OpenStreetMap katkıda bulunanlar"
+  });
+  const esriStreet = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 19, attribution: "Tiles &copy; Esri"
+  });
+  const esriGray = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 16, attribution: "Tiles &copy; Esri"
+  });
+  osm.addTo(map);
+  L.control.layers({ "OpenStreetMap": osm, "Esri Cadde": esriStreet, "Esri Açık Gri": esriGray }, null, { position: "bottomright" }).addTo(map);
+  osm.on("tileerror", () => {
     if (++tileFails === 6) {
-      $("diag").textContent += " | Harita karoları yüklenemedi, yedek harita deneniyor";
-      map.removeLayer(carto);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
+      $("diag").textContent += " | OSM karoları yüklenemedi, Esri haritasına geçildi";
+      map.removeLayer(osm);
+      esriStreet.addTo(map);
     }
   });
   layer = L.layerGroup().addTo(map);
@@ -589,6 +598,9 @@ async function testServices() {
 initMap();
 testServices();
 openUser(ADMIN);
+</script>
+</body>
+</html>
 </script>
 </body>
 </html>
