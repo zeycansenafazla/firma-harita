@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Firma Ziyaret Haritası</title>
+
+  <!-- PWA & iOS Ayarları -->
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Ziyaret Harita" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --panel: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      overflow: hidden;
+      display: flex;
+    }
+    aside {
+      width: 380px;
+      max-width: 92vw;
+      height: 100dvh;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)) 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 1000;
+      transition: transform 0.25s ease;
+    }
+    #map {
+      flex: 1;
+      height: 100dvh;
+      width: 100%;
+      background: #eef2f6;
+    }
+    #mobileToggle {
+      display: none;
+      position: fixed;
+      top: calc(12px + env(safe-area-inset-top));
+      left: calc(12px + env(safe-area-inset-left));
+      z-index: 1100;
+      background: #0f172a;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
+      cursor: pointer;
+    }
+    @media (max-width: 768px) {
+      #mobileToggle { display: inline-flex; align-items: center; gap: 6px; }
+      aside {
+        position: fixed;
+        top: 0;
+        left: 0;
+        transform: translateX(-100%);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+      }
+      aside.open {
+        transform: translateX(0);
+      }
+    }
+    h1 { font-size: 16px; margin: 0 0 3px; }
+    .sub { font-size: 12px; color: var(--muted); }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      background: #fff;
+    }
+    .card-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    label { display: block; font-size: 12px; margin-bottom: 4px; font-weight: 600; }
+    input[type="text"], select, textarea {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    textarea { min-height: 84px; resize: vertical; }
+    button {
+      background: #0f172a;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.92; }
+    button.secondary { background: #e2e8f0; color: #0f172a; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      padding: 3px 0;
+    }
+    .legend-left { display: flex; align-items: center; gap: 8px; }
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+      border: 1px solid rgba(0, 0, 0, 0.22);
+    }
+    .status { font-size: 12px; color: var(--muted); line-height: 1.4; }
+    .unmatched-box {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+      border-radius: 8px;
+      padding: 8px;
+      font-size: 12px;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+    .popup-company {
+      border-bottom: 1px solid #e2e8f0;
+      padding: 7px 0;
+    }
+    .popup-company:last-child { border-bottom: none; }
+    .badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #fff;
+      margin-right: 4px;
+    }
+    .dir-btn {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 7px 11px;
+      background: #1a73e8;
+      color: #fff !important;
+      text-decoration: none;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <button id="mobileToggle" type="button">☰ Menü / Filtre</button>
+
+  <aside id="sidebar">
+    <div>
+      <h1>Firma Ziyaret Haritası</h1>
+      <div class="sub">iOS &amp; Android PWA • Soft Açık Gri Harita • Google Maps Rota</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">1. Harita Altyapısı</div>
+      <label for="providerSelect">Sağlayıcı</label>
+      <select id="providerSelect">
+        <option value="leaflet" selected>Soft Açık Gri Harita (Ücretsiz / Anahtarsız)</option>
+        <option value="google">Google Maps API (Anahtar Gerekir)</option>
+      </select>
+      <div id="googleKeyBox" style="display:none; margin-top:8px;">
+        <label for="googleApiKey">Google Maps API Key</label>
+        <input type="text" id="googleApiKey" placeholder="AIzaSy..." />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">2. Aylık Veri (CSV veya Yapıştır)</div>
+      <label for="csvFile">CSV Yükle (Firma Kodu;Firma Adı;Fatura Adresi;Son Ziyaret)</label>
+      <input type="file" id="csvFile" accept=".csv,.txt" style="margin-bottom:8px;" />
+      <textarea id="rawInput"></textarea>
+      <div class="row" style="margin-top:8px;">
+        <button id="loadBtn" type="button" style="flex:1;">Haritayı Güncelle</button>
+        <button id="sampleBtn" type="button" class="secondary">Örnek Veri</button>
+      </div>
+      <div id="statusText" class="status" style="margin-top:8px;">Hazır.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">3. Filtreleme</div>
+      <label for="searchInput">Firma Kodu / Adı / Adres Ara</label>
+      <input type="text" id="searchInput" placeholder="Örn: 138778 veya Azerbaycan Cad" style="margin-bottom:8px;" />
+
+      <label for="bucketFilter">Ziyaret Durumu</label>
+      <select id="bucketFilter">
+        <option value="ALL">Tümü</option>
+        <option value="0-60">0 - 60 Gün (Siyah)</option>
+        <option value="61-90">61 - 90 Gün (Sarı)</option>
+        <option value="91-180">91 - 180 Gün (Mavi)</option>
+        <option value="181+">181+ Gün (Kırmızı)</option>
+        <option value="NEVER">Hiç Ziyaret Edilmemiş (Mor)</option>
+      </select>
+    </div>
+
+    <div class="card">
+      <div class="card-title">4. Renk Anahtarı</div>
+      <div class="legend-item">
+        <span class="legend-left"><span class="dot" style="background:#111827;"></span>0 - 60 Gün</span>
+        <strong>Siyah</strong>
+      </div>
+      <div class="legend-item">
+        <span class="legend-left"><span class="dot" style="background:#eab308;"></span>61 - 90 Gün</span>
+        <strong>Sarı</strong>
+      </div>
+      <div class="legend-item">
+        <span class="legend-left"><span class="dot" style="background:#2563eb;"></span>91 - 180 Gün</span>
+        <strong>Mavi</strong>
+      </div>
+      <div class="legend-item">
+        <span class="legend-left"><span class="dot" style="background:#dc2626;"></span>181+ Gün</span>
+        <strong>Kırmızı</strong>
+      </div>
+      <div class="legend-item">
+        <span class="legend-left"><span class="dot" style="background:#7c3aed;"></span>Hiç Ziyaret Yok</span>
+        <strong>Mor</strong>
+      </div>
+    </div>
+
+    <div id="unmatchedContainer" class="unmatched-box" style="display:none;"></div>
+  </aside>
+
+  <main id="map"></main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const BUCKET_CONFIG = {
+      "0-60":   { label: "0-60 Gün", color: "#111827", priority: 5 },
+      "61-90":  { label: "61-90 Gün", color: "#eab308", priority: 4 },
+      "91-180": { label: "91-180 Gün", color: "#2563eb", priority: 3 },
+      "181+":   { label: "181+ Gün", color: "#dc2626", priority: 2 },
+      "NEVER":  { label: "Hiç Ziyaret Yok", color: "#7c3aed", priority: 1 }
+    };
+
+    const SAMPLE_DATA = [
+      "138778;Kuzey Lojistik;Azerbaycan Cad 14 15 Çankaya Ankara;2026-11-20",
+      "138779;Marmara Yazılım;Azerbaycan Cad 14 8 Çankaya Ankara;2026-04-01",
+      "450;Ege Gıda;Büyükdere Cad No 102 Kat 4 Şişli İstanbul;2026-09-25",
+      "9823;Anadolu Makine;İstiklal Cad 25 3 Beyoğlu İstanbul;2026-01-15",
+      "105001;Trakya Ambalaj;Vatan Cad 88 12 Fatih İstanbul;"
+    ].join("\n");
+
+    let allRecords = [];
+    let groupedPins = [];
+    let leafletMap = null;
+    let leafletLayerGroup = null;
+
+    function getVisitBucket(dateStr) {
+      if (!dateStr || !dateStr.trim()) return { key: "NEVER", days: null };
+      const parsed = new Date(dateStr.trim());
+      if (isNaN(parsed.getTime())) return { key: "NEVER", days: null };
+      const diffMs = Date.now() - parsed.getTime();
+      const days = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
+      if (days <= 60) return { key: "0-60", days };
+      if (days <= 90) return { key: "61-90", days };
+      if (days <= 180) return { key: "91-180", days };
+      return { key: "181+", days };
+    }
+
+    function cleanAddressForGrouping(rawAddress) {
+      let addr = (rawAddress || "").toLowerCase().trim();
+      addr = addr.replace(/\b(iç\s*kapı(\s*no)?|daire|d\.?|kat|k\.?|ofis|blok\s*no)\s*:?\s*[a-z0-9\-/]+\b/gi, " ");
+      addr = addr.replace(/(\b\d{1,4})\s+(\d{1,4})\b(?=\s*(?:[a-zçğıöşü]+\s*){0,3}$)/g, "$1");
+      addr = addr
+        .replace(/\bmahallesi\b|\bmah\.?\b/g, "mah")
+        .replace(/\bcaddesi\b|\bcad\.?\b|\bcd\.?\b/g, "cad")
+        .replace(/\bsokağı\b|\bsokagi\b|\bsok\.?\b|\bsk\.?\b/g, "sok")
+        .replace(/\bno\.?\b/g, " ")
+        .replace(/[.,/\\-]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      return addr;
+    }
+
+    function parseInputText(text) {
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const records = [];
+      for (const line of lines) {
+        const sep = line.includes(";") ? ";" : ",";
+        const parts = line.split(sep).map(p => p.trim());
+        if (parts.length < 3) continue;
+        const [rawCode, name, address, lastVisit = ""] = parts;
+        const code = rawCode.replace(/\s+/g, "");
+        if (!/^\d{3,}$/.test(code)) continue;
+        const bucket = getVisitBucket(lastVisit);
+        const normalizedKey = cleanAddressForGrouping(address);
+        records.push({
+          code,
+          name,
+          address,
+          lastVisit: lastVisit || "Kayıt yok",
+          bucketKey: bucket.key,
+          days: bucket.days,
+          normalizedKey
+        });
+      }
+      return records;
+    }
+
+    async function geocodeAddressArcGIS(query) {
+      try {
+        const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=1&countryCode=TUR&singleLine=${encodeURIComponent(query)}`;
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data.candidates && data.candidates.length > 0) {
+          const loc = data.candidates[0].location;
+          return { lat: loc.y, lng: loc.x };
+        }
+      } catch (err) {
+        console.error("ArcGIS geocoding hatası:", err);
+      }
+      return null;
+    }
+
+    function initLeaflet() {
+      if (leafletMap) return;
+      leafletMap = L.map("map").setView([41.0082, 28.9784], 11);
+
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+        attribution: "Tiles &copy; Esri",
+        maxZoom: 16
+      }).addTo(leafletMap);
+
+      L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 16
+      }).addTo(leafletMap);
+
+      leafletLayerGroup = L.layerGroup().addTo(leafletMap);
+    }
+
+    function getGroupDominantColor(companies) {
+      let best = BUCKET_CONFIG["NEVER"];
+      for (const c of companies) {
+        const cfg = BUCKET_CONFIG[c.bucketKey];
+        if (cfg.priority > best.priority) best = cfg;
+      }
+      return best.color;
+    }
+
+    function buildGoogleMapsDirectionsUrl(lat, lng) {
+      return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`;
+    }
+
+    function renderMarkers() {
+      initLeaflet();
+      leafletLayerGroup.clearLayers();
+
+      const search = document.getElementById("searchInput").value.trim().toLowerCase();
+      const bucketFilter = document.getElementById("bucketFilter").value;
+      const bounds = [];
+
+      for (const group of groupedPins) {
+        if (!group.coords) continue;
+        const matchingCompanies = group.companies.filter(c => {
+          const bucketOk = bucketFilter === "ALL" || c.bucketKey === bucketFilter;
+          const searchOk = !search ||
+            c.code.toLowerCase().includes(search) ||
+            c.name.toLowerCase().includes(search) ||
+            c.address.toLowerCase().includes(search);
+          return bucketOk && searchOk;
+        });
+
+        if (!matchingCompanies.length) continue;
+
+        const color = getGroupDominantColor(matchingCompanies);
+        const marker = L.circleMarker([group.coords.lat, group.coords.lng], {
+          radius: matchingCompanies.length > 1 ? 11 : 8,
+          fillColor: color,
+          color: "#ffffff",
+          weight: 2,
+          opacity: 1,
+          fillOpacity: 0.94
+        });
+
+        const directionsUrl = buildGoogleMapsDirectionsUrl(group.coords.lat, group.coords.lng);
+
+        const popupHtml = `
+          <div style="min-width:230px; max-height:270px; overflow-y:auto;">
+            <div style="font-weight:700; margin-bottom:6px;">
+              Adres Grubu (${matchingCompanies.length} Firma)
+            </div>
+            ${matchingCompanies.map(c => {
+              const cfg = BUCKET_CONFIG[c.bucketKey];
+              return `
+                <div class="popup-company">
+                  <div>
+                    <span class="badge" style="background:${cfg.color};">${cfg.label}</span>
+                    <strong>${c.code} — ${c.name}</strong>
+                  </div>
+                  <div style="font-size:12px; color:#334155; margin-top:3px;">${c.address}</div>
+                  <div style="font-size:11px; color:#64748b; margin-top:2px;">
+                    Son Ziyaret: ${c.lastVisit}${c.days !== null ? ` (${c.days} gün önce)` : ""}
+                  </div>
+                </div>
+              `;
+            }).join("")}
+            <a class="dir-btn" href="${directionsUrl}" target="_blank" rel="noopener noreferrer">
+              Yol Tarifi (Google Maps)
+            </a>
+          </div>
+        `;
+
+        marker.bindPopup(popupHtml);
+        marker.addTo(leafletLayerGroup);
+        bounds.push([group.coords.lat, group.coords.lng]);
+      }
+
+      if (bounds.length) {
+        leafletMap.fitBounds(bounds, { padding: [30, 30] });
+      }
+    }
+
+    async function processAndRender() {
+      const provider = document.getElementById("providerSelect").value;
+      const apiKey = document.getElementById("googleApiKey").value.trim();
+
+      if (provider === "google" && !apiKey) {
+        alert("Google Maps modunu kullanmak için API Key girmen gerekiyor. Şimdilik Soft Açık Gri Harita modunda devam edebilirsin.");
+        document.getElementById("providerSelect").value = "leaflet";
+        document.getElementById("googleKeyBox").style.display = "none";
+      }
+
+      const text = document.getElementById("rawInput").value;
+      allRecords = parseInputText(text);
+
+      const groupsMap = new Map();
+      for (const rec of allRecords) {
+        const key = rec.normalizedKey || rec.address.toLowerCase();
+        if (!groupsMap.has(key)) {
+          groupsMap.set(key, { key, queryAddress: rec.normalizedKey || rec.address, companies: [], coords: null });
+        }
+        groupsMap.get(key).companies.push(rec);
+      }
+
+      groupedPins = Array.from(groupsMap.values());
+      const unmatched = [];
+      const statusEl = document.getElementById("statusText");
+
+      for (let i = 0; i < groupedPins.length; i++) {
+        const g = groupedPins[i];
+        statusEl.textContent = `Adresler eşleştiriliyor (${i + 1}/${groupedPins.length})...`;
+        const coords = await geocodeAddressArcGIS(g.queryAddress);
+        if (coords) {
+          g.coords = coords;
+        } else {
+          unmatched.push(`${g.companies.map(c => c.code + " - " + c.name).join(", ")} (${g.queryAddress})`);
+        }
+        await new Promise(r => setTimeout(r, 350));
+      }
+
+      const unmatchedBox = document.getElementById("unmatchedContainer");
+      if (unmatched.length) {
+        unmatchedBox.style.display = "block";
+        unmatchedBox.innerHTML = `<strong>Konumu Bulunamayanlar:</strong><br/>${unmatched.join("<br/>")}`;
+      } else {
+        unmatchedBox.style.display = "none";
+      }
+
+      statusEl.textContent = `${allRecords.length} firma, ${groupedPins.length} adres grubunda işlendi.`;
+      renderMarkers();
+
+      if (window.innerWidth <= 768) {
+        document.getElementById("sidebar").classList.remove("open");
+      }
+    }
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+
+    document.getElementById("mobileToggle").addEventListener("click", () => {
+      document.getElementById("sidebar").classList.toggle("open");
+    });
+
+    document.getElementById("providerSelect").addEventListener("change", (e) => {
+      document.getElementById("googleKeyBox").style.display = e.target.value === "google" ? "block" : "none";
+    });
+
+    document.getElementById("sampleBtn").addEventListener("click", () => {
+      document.getElementById("rawInput").value = SAMPLE_DATA;
+    });
+
+    document.getElementById("loadBtn").addEventListener("click", processAndRender);
+    document.getElementById("searchInput").addEventListener("input", renderMarkers);
+    document.getElementById("bucketFilter").addEventListener("change", renderMarkers);
+
+    document.getElementById("csvFile").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        document.getElementById("rawInput").value = ev.target.result;
+        processAndRender();
+      };
+      reader.readAsText(file, "utf-8");
+    });
+
+    document.getElementById("rawInput").value = SAMPLE_DATA;
+    initLeaflet();
+  </script>
+</body>
+</html>
