@@ -333,7 +333,6 @@
       }
       return records;
     }
-
 async function geocodeAddressArcGIS(query) {
       try {
         const cleanQuery = (query || "")
@@ -341,46 +340,75 @@ async function geocodeAddressArcGIS(query) {
           .replace(/\s+/g, " ")
           .trim();
 
-        const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=5&countryCode=TUR&outFields=Match_addr,Addr_type,City,Subregion,Region&singleLine=${encodeURIComponent(cleanQuery)}`;
+        // Sorguda "istanbul" yoksa aramayı İstanbul ile güçlendir
+        const searchText = /\bistanbul\b/i.test(cleanQuery)
+          ? cleanQuery
+          : `${cleanQuery} İstanbul`;
+
+        // İstanbul civarı bounding box (xmin,ymin,xmax,ymax)
+        const bbox = "27.95,40.80,29.95,41.60";
+        const url = `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?f=json&maxLocations=6&countryCode=TUR&searchExtent=${encodeURIComponent(bbox)}&outFields=Match_addr,Addr_type,City,Subregion,Region&singleLine=${encodeURIComponent(searchText)}`;
+
         const res = await fetch(url);
         if (!res.ok) return null;
         const data = await res.json();
 
-        if (data.candidates && data.candidates.length > 0) {
-          const lowerQuery = cleanQuery.toLowerCase();
+        if (!data.candidates || data.candidates.length === 0) return null;
 
-          const scoredCandidates = data.candidates.map(cand => {
-            const addrText = `${cand.address || ""} ${cand.attributes?.Match_addr || ""} ${cand.attributes?.Subregion || ""} ${cand.attributes?.City || ""}`.toLowerCase();
-            let bonus = 0;
+        // Sadece koordinatı İstanbul sınırları içinde olan ve İstanbul ile eşleşen adayları tut
+        const istanbulCandidates = data.candidates.filter(cand => {
+          const lat = cand.location?.y;
+          const lng = cand.location?.x;
+          const inBbox =
+            typeof lat === "number" &&
+            typeof lng === "number" &&
+            lat >= 40.80 &&
+            lat <= 41.60 &&
+            lng >= 27.95 &&
+            lng <= 29.95;
 
-            // Sorguda geçen ilçe/il adları dönen adayda da geçiyorsa öncelik ver
-            const queryTokens = lowerQuery.split(/\s+/).filter(t => t.length > 2);
-            for (const token of queryTokens) {
-              if (addrText.includes(token)) {
-                bonus += 15;
-              }
+          const addrText = `${cand.address || ""} ${cand.attributes?.Match_addr || ""} ${cand.attributes?.City || ""} ${cand.attributes?.Subregion || ""} ${cand.attributes?.Region || ""}`.toLowerCase();
+          const mentionsIstanbul = addrText.includes("istanbul") || addrText.includes("i̇stanbul");
+
+          return inBbox || mentionsIstanbul;
+        });
+
+        // İstanbul dışında kalan hiçbir adayı kabul etme
+        if (istanbulCandidates.length === 0) return null;
+
+        const lowerQuery = cleanQuery.toLowerCase();
+        const scored = istanbulCandidates.map(cand => {
+          const addrText = `${cand.address || ""} ${cand.attributes?.Match_addr || ""} ${cand.attributes?.City || ""} ${cand.attributes?.Subregion || ""}`.toLowerCase();
+          let bonus = 0;
+
+          const tokens = lowerQuery.split(/\s+/).filter(t => t.length > 2 && t !== "istanbul" && t !== "i̇stanbul");
+          for (const token of tokens) {
+            if (addrText.includes(token)) {
+              bonus += 15;
             }
-
-            return {
-              cand,
-              totalScore: (cand.score || 0) + bonus
-            };
-          });
-
-          scoredCandidates.sort((a, b) => b.totalScore - a.totalScore);
-          const best = scoredCandidates[0].cand;
+          }
 
           return {
-            lat: best.location.y,
-            lng: best.location.x,
-            matchedAddress: best.address || ""
+            cand,
+            totalScore: (cand.score || 0) + bonus
           };
-        }
+        });
+
+        scored.sort((a, b) => b.totalScore - a.totalScore);
+        const best = scored[0].cand;
+
+        return {
+          lat: best.location.y,
+          lng: best.location.x,
+          matchedAddress: best.address || ""
+        };
       } catch (err) {
         console.error("ArcGIS geocoding hatası:", err);
       }
       return null;
     }
+
+   
     function initLeaflet() {
       if (leafletMap) return;
       leafletMap = L.map("map").setView([41.0082, 28.9784], 11);
