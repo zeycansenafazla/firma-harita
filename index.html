@@ -185,10 +185,11 @@ function findDistrict(nt, from) {
 // OSB = Organize Sanayi Bölgesi
 function expandOsb(n, o) {
   const N = [], O = [];
-  n.forEach((t, i) => {
-    if (t === "osb") { N.push("organize", "sanayi", "bolgesi"); O.push("Organize", "Sanayi", "Bölgesi"); }
-    else { N.push(t); O.push(o[i]); }
-  });
+  for (let i = 0; i < n.length; i++) {
+    if (n[i] === "osb") { N.push("organize", "sanayi", "bolgesi"); O.push("Organize", "Sanayi", "Bölgesi"); }
+    else if (n[i] === "org" && n[i + 1] === "san") { N.push("organize", "sanayi"); O.push("Organize", "Sanayi"); i++; }
+    else { N.push(n[i]); O.push(o[i]); }
+  }
   return { n: N, o: O };
 }
 // Cadde/sokak türü yoksa (ör. "Tuzla Deri OSB No:9 Tuzla"): yer adı + ilçe ile bölge düzeyinde ara
@@ -197,13 +198,16 @@ function parseAreaOnly(kept, nt, door, key, fail) {
   if (!d) return fail("Cadde/sokak/bulvar bilgisi bulunamadı");
   let end = nt.indexOf("no");
   if (end < 0) end = nt.length;
-  const n = [], o = [];
-  for (let j = 0; j < end; j++) if (nt[j] !== "istanbul") { n.push(nt[j]); o.push(fixTr(kept[j])); }
+  const mi = nt.findIndex((t, i) => i < end && ["mah", "mh", "mahalle", "mahallesi"].includes(t));
+  const neighN = mi >= 0 ? nt.slice(0, mi) : [], neighO = mi >= 0 ? kept.slice(0, mi).map(fixTr) : [];
+  let n = [], o = [];
+  for (let j = mi >= 0 ? mi + 1 : 0; j < end; j++) if (nt[j] !== "istanbul") { n.push(nt[j]); o.push(fixTr(kept[j])); }
   while (n.length && (n[n.length - 1] === d || DIST_ALIAS[n[n.length - 1]] === d)) { n.pop(); o.pop(); }
+  if (!n.length && neighN.length) { n = neighN.slice(); o = neighO.slice(); }
   if (!n.length) return fail("Adreste cadde/sokak veya yer adı bulunamadı");
   const ex = expandOsb(n, o);
   return { ok: true, areaOnly: true, key, clean: kept.join(" "), door, doorNum: door ? (String(door).match(/\d+/) || [""])[0] : "",
-    street: ex.n, streetOrigArr: ex.o, typeCanon: "", district: d };
+    street: ex.n, streetOrigArr: ex.o, typeCanon: "", district: d, neighN, neighO };
 }
 
 // Kat/daire/ofis gibi bölümleri atar; kapı no, cadde/sokak, ilçeyi çıkarır.
@@ -215,7 +219,13 @@ function parseAddress(raw) {
   let door = null;
   for (let i = 0; i < o.length; i++) {
     const n = k(o[i]), nx = k(o[i + 1] || "");
-    if (["kat", "daire", "ofis", "blok", "oda", "d", "k"].includes(n)) { if (isNum(nx) || /^[a-z]$/.test(nx)) i++; continue; }
+    if (n === "blok") {
+      const lt = kept.length ? k(kept[kept.length - 1]) : "";
+      if (lt && (/^\d+$/.test(lt) || lt.length <= 3)) kept.pop();   // "A Blok", "14. Blok" gibi bina kodlarını at
+      if ((isNum(nx) || /^[a-z]$/.test(nx)) && !STREET_TYPES[k(o[i + 2] || "")]) i++;   // "Blok 502. Sk." -> 502 cadde adıdır, atlama
+      continue;
+    }
+    if (["kat", "daire", "ofis", "oda", "d", "k"].includes(n)) { if (isNum(nx) || /^[a-z]$/.test(nx)) i++; continue; }
     if (["zemin", "bodrum"].includes(n) && nx === "kat") continue;
     if (n === "ic" && nx === "kapi") { i++; if (k(o[i + 1] || "") === "no") i++; if (isNum(k(o[i + 1] || ""))) i++; continue; }
     if (n === "no" && isNum(nx) && door === null) { door = o[i + 1]; kept.push(o[i], o[i + 1]); i++; continue; }
@@ -232,19 +242,21 @@ function parseAddress(raw) {
 
   const mi = nt.findIndex((t, i) => i < ti && ["mah", "mh", "mahalle", "mahallesi"].includes(t));
   const ss = mi >= 0 ? mi + 1 : 0;
-  const street = nt.slice(ss, ti);
+  const sN = nt.slice(ss, ti), sO = kept.slice(ss, ti);
+  for (let i = sN.length - 1; i >= 1; i--) if (sN[i] === "kisim") { sN.splice(i - 1, 2); sO.splice(i - 1, 2); i--; }   // "3. Kısım" semt bölümü cadde adı değil
+  const street = sN;
   if (!street.length) return fail("Cadde/sokak adı bulunamadı");
 
   const findDist = from => findDistrict(nt, from);
   const district = findDist(ti + 1) || findDist(0);
   if (!district) return fail("İlçe bulunamadı (adreste ilçe adı olmalı)");
 
-  const ex = expandOsb(street, kept.slice(ss, ti).map(fixTr));
+  const ex = expandOsb(street, sO.map(fixTr));
   return {
     ok: true, key, clean: kept.join(" "),
     door, doorNum: door ? (String(door).match(/\d+/) || [""])[0] : "",
     street: ex.n, streetOrigArr: ex.o, typeCanon: STREET_TYPES[nt[ti]],
-    district
+    district, neighN: mi >= 0 ? nt.slice(0, mi) : [], neighO: mi >= 0 ? kept.slice(0, mi).map(fixTr) : []
   };
 }
 
@@ -264,7 +276,7 @@ function verify(p, c) {
   const road = exo(normText(c.road || ""));
   if (!road) return null;
   const rt = road.split(" ").map(t => STREET_TYPES[t]).find(Boolean);
-  if (rt && (rt === "Sokak") !== (p.typeCanon === "Sokak")) return null;
+  const tm = !!(rt && (rt === "Sokak") !== (p.typeCanon === "Sokak"));   // sokak/cadde karışıklığı: reddetme, "alt" olarak işaretle
   const n = p.street.length;
   let ml = 0;
   outer: for (let len = n; len >= 1; len--)
@@ -273,12 +285,13 @@ function verify(p, c) {
       if (okWin(p, win) && win.every(w => hasWord(road, w))) { ml = len; break outer; }
     }
   if (!ml) return null;
+  const nb = !!(p.neighN && p.neighN.length && p.neighN.every(w => hasWord(full, w)));   // aday doğru mahallede mi
   let exact = false;
-  if (p.doorNum && c.point) {
+  if (!tm && p.doorNum && c.point) {
     const h = String(c.house || "").match(/\d+/);
     exact = h ? h[0] === p.doorNum : hasWord(normText(String(c.label || "").split(",")[0]), p.doorNum);
   }
-  return { lat: c.lat, lng: c.lng, matchedAddress: c.label, quality: exact ? "exact" : "street", ml };
+  return { lat: c.lat, lng: c.lng, matchedAddress: c.label, quality: tm ? "alt" : exact ? "exact" : "street", ml, nb };
 }
 
 // Bölge/semt/OSB düzeyi: adayın adı yalnızca aranan yer adından (ve "organize sanayi bölgesi", "mahallesi" gibi genel kelimelerden) oluşmalı
@@ -300,8 +313,8 @@ function verifyArea(p, c) {
   if (!ml) return null;
   return { lat: c.lat, lng: c.lng, matchedAddress: c.label, quality: "area", ml };
 }
-const rank = r => (!r ? -1 : r.quality === "exact" ? 100 + (r.ml || 0) : r.quality === "street" ? (r.ml || 0) : 0.01 * (r.ml || 1));
-const isGood = (r, p) => !!r && r.quality !== "area" && (r.quality === "exact" || !p.doorNum);
+const rank = r => (!r ? -1 : (r.nb ? 0.5 : 0) + (r.quality === "exact" ? 100 + (r.ml || 0) : r.quality === "street" ? (r.ml || 0) : r.quality === "alt" ? 0.2 * (r.ml || 1) : 0.01 * (r.ml || 1)));
+const isGood = (r, p) => !!r && r.quality !== "area" && r.quality !== "alt" && (r.quality === "exact" || !p.doorNum);
 
 function variants(p) {
   const n = p.street.length, cut = [0];
@@ -309,7 +322,12 @@ function variants(p) {
   if (n > 1) cut.push(n - 1);
   return cut.map(a => p.streetOrigArr.slice(a).join(" "));
 }
-const qText = (p, street) => [p.doorNum, street, p.typeCanon, DIST[p.district], "İstanbul"].filter(Boolean).join(" ");
+// OSM tabanlı servislerde (Nominatim/Photon) kapı numarası genelde kayıtlı değil ve sorguyu bozuyor: withDoor=false ile cadde düzeyinde ara
+const qText = (p, street, withDoor = true) => {
+  const door = withDoor ? p.doorNum : "";
+  if (/^\d+$/.test(street)) return [`${street}.`, p.typeCanon, door && `No ${door}`, DIST[p.district], "İstanbul"].filter(Boolean).join(" ");
+  return [door, street, p.typeCanon, DIST[p.district], "İstanbul"].filter(Boolean).join(" ");
+};
 
 async function queryArc(text, p, area = false) {
   const url = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates" +
@@ -342,7 +360,7 @@ async function queryNominatim(text, p, area = false) {
   const wait = lastNom + 1100 - Date.now();
   if (wait > 0) await sleep(wait);
   lastNom = Date.now();
-  const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&accept-language=tr&countrycodes=tr&bounded=1" +
+  const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&dedupe=0&addressdetails=1&accept-language=tr&countrycodes=tr&bounded=1" +
     "&viewbox=" + encodeURIComponent("27.95,41.6,29.95,40.8") + "&q=" + encodeURIComponent(text);
   const res = await fetch(url);
   if (!res.ok) throw new Error("nominatim " + res.status);
@@ -390,15 +408,21 @@ async function arcStage(p) {
   }
   return { best, errs };
 }
-// Bölge/semt/OSB düzeyi son çare: cadde hiçbir yerde bulunamadıysa yer adını ara
+// Bölge/semt/OSB düzeyi son çare. Cadde türü olan adreslerde mahalleye düşer (cadde adıyla aynı isimli işletme/POI'ye değil),
+// cadde türü olmayan adreslerde (OSB, site, meydan) yer adını arar.
 async function areaStage(p) {
   let best = null, errs = 0;
-  const toks = p.street.map((t, i) => [t, p.streetOrigArr[i]]).filter(([t]) => t !== p.district && !GENERIC.has(t));
-  const texts = [p.streetOrigArr.join(" "), ...toks.slice(0, 2).map(x => x[1])]
-    .filter((x, i, a) => x && a.indexOf(x) === i).map(x => `${x} ${DIST[p.district]} İstanbul`);
-  for (const t of texts) {
+  const jobs = [], hasN = p.neighN && p.neighN.length;
+  if (p.areaOnly || !hasN) {
+    const toks = p.street.map((t, i) => [t, p.streetOrigArr[i]]).filter(([t]) => t !== p.district && !GENERIC.has(t));
+    [p.streetOrigArr.join(" "), ...toks.slice(0, 2).map(x => x[1])]
+      .filter((x, i, a) => x && a.indexOf(x) === i)
+      .forEach(x => jobs.push([p, `${x} ${DIST[p.district]} İstanbul`]));
+  }
+  if (hasN) jobs.push([{ ...p, street: p.neighN, streetOrigArr: p.neighO }, `${p.neighO.join(" ")} Mahallesi ${DIST[p.district]} İstanbul`]);
+  for (const [q, t] of jobs) {
     for (const fn of [queryArc, queryNominatim, queryPhoton]) {
-      try { const r = await fn(t, p, true); if (rank(r) > rank(best)) best = r; } catch { errs++; }
+      try { const r = await fn(t, q, true); if (rank(r) > rank(best)) best = r; } catch { errs++; }
       if (best) break;
     }
     if (best) break;
@@ -412,11 +436,11 @@ async function slowStage(p, best0) {
     const vs = variants(p), nomV = [vs[0]];
     if (vs.length > 1) nomV.push(vs[vs.length - 1]);
     for (const v of nomV) {
-      try { const r = await queryNominatim(qText(p, v), p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
+      try { const r = await queryNominatim(qText(p, v, false), p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
       if (isGood(best, p)) break;
     }
     if (!isGood(best, p)) {
-      try { const r = await queryPhoton(qText(p, vs[vs.length - 1]), p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
+      try { const r = await queryPhoton(qText(p, vs[vs.length - 1], false), p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
     }
   }
   if (!best) { const a = await areaStage(p); best = a.best; errs += a.errs; }
@@ -432,7 +456,7 @@ let currentUser = null, records = [], groups = [], skippedLines = [], runId = 0;
 
 function statusFor(quality, p) {
   if (quality === "exact" || quality === "manual") return "ok";
-  if (quality === "area") return "approx";
+  if (quality === "area" || quality === "alt") return "approx";
   if (quality === "street") return p.ok && p.doorNum ? "approx" : "ok";
   return "legacy"; // doğrulama bilgisi olmayan eski JSON
 }
@@ -459,6 +483,13 @@ function parseInput(text) {
   return out;
 }
 
+function reasonFor(g) {
+  const nm = String(g.matchedAddress || "").split(",")[0].trim();
+  if (g.quality === "area") return `Cadde/sokak bulunamadı; yalnızca "${nm || "bölge"}" bölge/semt düzeyinde eşleşti (kesin konum değil)`;
+  if (g.quality === "alt") return "Aynı isimli yol bulundu ama cadde/sokak türü farklı (kesin değil)";
+  return `Kapı no (${g.parsed.door}) doğrulanamadı; yalnızca cadde/sokak düzeyinde eşleşti`;
+}
+
 function buildGroups(recs) {
   const map = new Map();
   for (const r of recs) {
@@ -473,6 +504,7 @@ function buildGroups(recs) {
       g.quality = r.quality || "legacy";
       g.matchedAddress = r.matchedAddress || "";
       g.status = statusFor(g.quality, p);
+      if (g.status === "approx") g.reason = reasonFor(g);
     } else if (!g.coords && r.reason && g.status === "pending") { g.status = "fail"; g.reason = r.reason; }
   }
   return [...map.values()];
@@ -498,9 +530,7 @@ async function processGroups(gs, id, label, force = false) {
     g.coords = { lat: r.lat, lng: r.lng };
     g.quality = r.quality; g.matchedAddress = r.matchedAddress;
     g.status = statusFor(r.quality, g.parsed);
-    if (g.status === "approx") g.reason = r.quality === "area"
-      ? `Cadde/sokak bulunamadı; yalnızca "${g.parsed.streetOrigArr.join(" ")}" bölge/semt düzeyinde eşleşti (kesin konum değil)`
-      : `Kapı no (${g.parsed.door}) doğrulanamadı; yalnızca cadde/sokak düzeyinde eşleşti`;
+    if (g.status === "approx") g.reason = reasonFor(g);
   };
   bar();
   await pool(todo, 5, async g => {
@@ -585,6 +615,7 @@ function renderMarkers(fit = true) {
     });
     const popupHtml = () => {
       const note = g.quality === "area" ? "⚠ Yalnızca bölge/semt düzeyinde eşleşti (kesin konum değil)"
+        : g.quality === "alt" ? "⚠ Aynı isimli yol bulundu ama cadde/sokak türü farklı"
         : g.status === "approx" ? "⚠ Yalnızca cadde/sokak düzeyinde eşleşti"
         : g.status === "legacy" ? "⚠ Doğrulama bilgisi yok (eski kayıt)"
         : g.quality === "manual" ? "Manuel koordinat" : "✔ Kapı numarası doğrulandı";
