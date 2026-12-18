@@ -87,14 +87,17 @@ button.secondary{background:#e2e8f0;color:#0f172a}
     <label for="csvFile">veya CSV / TXT Dosya Seç</label>
     <input id="csvFile" type="file" accept=".csv,.txt">
 
+    <label class="chk"><input type="checkbox" id="mergeMode">Mevcut verinin üzerine ekle (kod aynıysa güncelle). Kapalıysa liste tamamen değişir.</label>
     <div class="row">
-      <button id="loadBtn" type="button">Haritaya İşle</button>
-      <button id="exportBtn" type="button" class="secondary">JSON İndir</button>
+      <button id="loadBtn" type="button">İşle ve Kaydet</button>
+      <button id="retryBtn" type="button" class="secondary">Hatalıları Yeniden Dene</button>
     </div>
-    <div class="row">
-      <button id="errCsvBtn" type="button" class="secondary">Hatalı Adresleri İndir</button>
-      <button id="clearCacheBtn" type="button" class="secondary">Önbelleği Temizle</button>
-    </div>
+    <label for="ghRepo">GitHub deposu (sahip/depo)</label>
+    <input id="ghRepo" type="text" placeholder="sahip/depo">
+    <label for="ghToken">GitHub anahtarı (yalnızca bu cihazda saklanır)</label>
+    <input id="ghToken" type="password" placeholder="github_pat_..." autocomplete="off">
+    <div class="small" style="margin-top:6px">Veri bu depodaki data/ klasörüne kaydedilir; tüm kullanıcılar ve cihazlar oradan okur.</div>
+    <button id="clearCacheBtn" type="button" class="secondary">Yerel Önbelleği Temizle</button>
   </div>
 
   <div class="status" id="statusText">Hazır.</div>
@@ -388,12 +391,13 @@ function buildGroups(recs) {
     const g = map.get(p.key);
     g.companies.push(r);
     r.gkey = p.key;
+    r._hay = normText(`${r.code} ${r.name} ${r.address}`);
     if (!g.coords && typeof r.lat === "number" && typeof r.lng === "number" && IN_IST(r.lat, r.lng)) {
       g.coords = { lat: r.lat, lng: r.lng };
       g.quality = r.quality || "legacy";
       g.matchedAddress = r.matchedAddress || "";
       g.status = statusFor(g.quality, p);
-    }
+    } else if (!g.coords && r.reason && g.status === "pending") { g.status = "fail"; g.reason = r.reason; }
   }
   return [...map.values()];
 }
@@ -403,7 +407,7 @@ async function pool(items, n, fn) {
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]); }));
 }
 
-async function processGroups(gs, id, label) {
+async function processGroups(gs, id, label, force = false) {
   const todo = gs.filter(g => !g.coords);
   const total = todo.length, slow = [];
   let done = 0;
@@ -425,7 +429,7 @@ async function processGroups(gs, id, label) {
     if (id !== runId) return;
     const p = g.parsed;
     if (!p.ok) { g.status = "fail"; g.reason = p.reason; done++; bar(); return; }
-    let r = geoCache[p.key], errs = 0;
+    let r = force ? null : geoCache[p.key], errs = 0;
     if (!r) {
       ({ best: r, errs } = await arcStage(p));
       if (!isGood(r, p)) { g._arc = { r, errs }; slow.push(g); return; }
@@ -451,7 +455,7 @@ async function processGroups(gs, id, label) {
 function initMap() {
   if (map) return true;
   if (typeof L === "undefined") { $("map").innerHTML = '<p style="padding:20px">Harita kütüphanesi yüklenemedi. İnternet bağlantısını / unpkg.com erişimini kontrol edin.</p>'; return false; }
-  map = L.map("map", { minZoom: 9, maxBounds: [[40.6, 27.7], [41.8, 30.2]], maxBoundsViscosity: 0.8 }).setView([41.0082, 28.9784], 10);
+  map = L.map("map", { preferCanvas: true, minZoom: 9, maxBounds: [[40.6, 27.7], [41.8, 30.2]], maxBoundsViscosity: 0.8 }).setView([41.0082, 28.9784], 10);
   // Ücretsiz, API anahtarı gerektirmeyen altlıklar
   const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19, attribution: "&copy; OpenStreetMap katkıda bulunanlar"
@@ -494,25 +498,28 @@ function renderMarkers(fit = true) {
     if (!g.coords || (strict && g.status === "approx")) continue;
     const m = g.companies.filter(c =>
       (bucket === "ALL" || c.bucketKey === bucket) &&
-      (!q || normText(`${c.code} ${c.name} ${c.address}`).includes(q)));
+      (!q || c._hay.includes(q)));
     if (!m.length) continue;
     const approx = g.status === "approx";
     const marker = L.circleMarker([g.coords.lat, g.coords.lng], {
       radius: m.length > 1 ? 11 : 8, fillColor: domColor(m), fillOpacity: 0.94,
       color: approx ? "#0f172a" : "#fff", weight: 2, opacity: 1, dashArray: approx ? "3 3" : null
     });
-    const note = g.status === "approx" ? "⚠ Yalnızca cadde/sokak düzeyinde eşleşti"
-      : g.status === "legacy" ? "⚠ Doğrulama bilgisi yok (eski JSON)"
-      : g.quality === "manual" ? "Manuel koordinat" : "✔ Kapı numarası doğrulandı";
-    const dir = `https://www.google.com/maps/dir/?api=1&destination=${g.coords.lat},${g.coords.lng}&travelmode=driving`;
-    marker.bindPopup(`<div style="min-width:230px;max-height:270px;overflow-y:auto">
-      <div style="font-weight:700;margin-bottom:6px">Adres Grubu (${m.length} Firma)</div>
-      ${m.map(c => { const b = BUCKETS[c.bucketKey] || BUCKETS.NEVER; return `<div class="pc">
-        <span class="badge" style="background:${b.color}">${b.label}</span><strong>${esc(c.code)} - ${esc(c.name)}</strong>
-        <div style="font-size:12px;color:#334155;margin-top:3px">${esc(c.address)}</div>
-        <div style="font-size:11px;color:#64748b;margin-top:2px">Son Ziyaret: ${esc(c.lastVisit || "-")}${c.days !== null ? ` (${c.days} gün önce)` : ""}</div></div>`; }).join("")}
-      <div style="font-size:11px;color:#64748b;margin-top:6px">${note}<br>Bulunan: ${esc(g.matchedAddress || g.address)} (${g.coords.lat.toFixed(5)}, ${g.coords.lng.toFixed(5)})</div>
-      <a class="dir" href="${dir}" target="_blank" rel="noopener noreferrer">Yol Tarifi (Google Maps)</a></div>`);
+    const popupHtml = () => {
+      const note = g.status === "approx" ? "⚠ Yalnızca cadde/sokak düzeyinde eşleşti"
+        : g.status === "legacy" ? "⚠ Doğrulama bilgisi yok (eski kayıt)"
+        : g.quality === "manual" ? "Manuel koordinat" : "✔ Kapı numarası doğrulandı";
+      const dir = `https://www.google.com/maps/dir/?api=1&destination=${g.coords.lat},${g.coords.lng}&travelmode=driving`;
+      return `<div style="min-width:230px;max-height:270px;overflow-y:auto">
+        <div style="font-weight:700;margin-bottom:6px">Adres Grubu (${m.length} Firma)</div>
+        ${m.map(c => { const b = BUCKETS[c.bucketKey] || BUCKETS.NEVER; return `<div class="pc">
+          <span class="badge" style="background:${b.color}">${b.label}</span><strong>${esc(c.code)} - ${esc(c.name)}</strong>
+          <div style="font-size:12px;color:#334155;margin-top:3px">${esc(c.address)}</div>
+          <div style="font-size:11px;color:#64748b;margin-top:2px">Son Ziyaret: ${esc(c.lastVisit || "-")}${c.days !== null ? ` (${c.days} gün önce)` : ""}</div></div>`; }).join("")}
+        <div style="font-size:11px;color:#64748b;margin-top:6px">${note}<br>Bulunan: ${esc(g.matchedAddress || g.address)} (${g.coords.lat.toFixed(5)}, ${g.coords.lng.toFixed(5)})</div>
+        <a class="dir" href="${dir}" target="_blank" rel="noopener noreferrer">Yol Tarifi (Google Maps)</a></div>`;
+    };
+    marker.on("click", () => L.popup({ maxWidth: 320 }).setLatLng(marker.getLatLng()).setContent(popupHtml()).openOn(map));
     marker.addTo(layer);
     bounds.push([g.coords.lat, g.coords.lng]);
   }
@@ -573,49 +580,125 @@ function renderDropdown(filter = "") {
   dd.classList.add("open");
 }
 
+/* ================== KALICI KAYIT (GitHub deposu) ================== */
+const LS = { token: "ist_gh_token", repo: "ist_gh_repo", last: "ist_last_user" };
+const lsGet = k => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+function detectRepo() {
+  const saved = lsGet(LS.repo);
+  if (saved) return saved;
+  if (location.hostname.endsWith(".github.io")) {
+    let r = location.pathname.split("/")[1] || "";
+    if (!r || /\./.test(r)) r = location.hostname;
+    return location.hostname.split(".")[0] + "/" + r;
+  }
+  return "";
+}
+function toB64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+const ghHeaders = raw => ({ Authorization: "Bearer " + lsGet(LS.token), Accept: raw ? "application/vnd.github.raw+json" : "application/vnd.github+json" });
+
+function recsFromJson(arr) {
+  return arr.map(it => ({
+    code: it.code || "", name: it.name || "", address: it.address || "", lastVisit: it.lastVisit || "",
+    ...computeBucket(it.lastVisit),
+    lat: typeof it.lat === "number" ? it.lat : null, lng: typeof it.lng === "number" ? it.lng : null,
+    quality: it.quality || (typeof it.lat === "number" ? "legacy" : null),
+    matchedAddress: it.matchedAddress || "", reason: it.reason || ""
+  }));
+}
+
+// fresh=true: (admin) GitHub API'den anlık oku; değilse Pages'ten oku
+async function loadRemote(user, fresh) {
+  const repo = detectRepo();
+  if (fresh && repo && lsGet(LS.token)) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${repo}/contents/data/${encodeURIComponent(user)}.json`, { headers: ghHeaders(true) });
+      if (r.status === 404) return [];
+      if (r.ok) { const j = await r.json(); if (Array.isArray(j)) return recsFromJson(j); }
+    } catch {}
+  }
+  try {
+    const r = await fetch(`./data/${encodeURIComponent(user)}.json?t=${Date.now()}`);
+    if (r.ok) { const j = await r.json(); if (Array.isArray(j)) return recsFromJson(j); }
+  } catch {}
+  return [];
+}
+
+async function saveRemote(user) {
+  const repo = detectRepo();
+  if (!repo || !lsGet(LS.token)) throw new Error("GitHub deposu ve anahtarı admin panelinde girilmeli");
+  const byKey = new Map(groups.map(g => [g.key, g]));
+  const payload = records.map(r => {
+    const g = byKey.get(r.gkey), has = g && g.coords;
+    return {
+      code: r.code, name: r.name, address: r.address, lastVisit: r.lastVisit,
+      lat: has ? +g.coords.lat.toFixed(6) : null, lng: has ? +g.coords.lng.toFixed(6) : null,
+      matchedAddress: has ? g.matchedAddress : "", quality: has ? g.quality : null,
+      reason: has ? "" : (g ? g.reason : "")
+    };
+  });
+  const base = `https://api.github.com/repos/${repo}/contents/data`;
+  let sha;
+  const ls = await fetch(base, { headers: ghHeaders(false) });
+  if (ls.ok) { const f = (await ls.json()).find(x => x.name === user + ".json"); if (f) sha = f.sha; }
+  else if (ls.status !== 404) throw new Error(`GitHub ${ls.status} (anahtar yetkisini ve depo adını kontrol edin)`);
+  const put = await fetch(`${base}/${encodeURIComponent(user)}.json`, {
+    method: "PUT", headers: { ...ghHeaders(false), "Content-Type": "application/json" },
+    body: JSON.stringify({ message: `Veri güncelleme: ${user} (${payload.length} firma)`, content: toB64(JSON.stringify(payload)), ...(sha ? { sha } : {}) })
+  });
+  if (!put.ok) throw new Error(`GitHub kayıt hatası ${put.status}`);
+  return payload.length;
+}
+
+async function persist(owner) {
+  $("statusText").textContent = `${owner}: GitHub'a kaydediliyor...`;
+  let msg;
+  try { const n = await saveRemote(owner); msg = ` ✔ ${n} firma kaydedildi (diğer cihazlarda yaklaşık 1 dk içinde görünür).`; }
+  catch (e) { msg = " ⚠ Kaydedilemedi: " + e.message; }
+  renderAll(owner);
+  $("statusText").textContent += msg;
+}
+
+/* ================== KULLANICI AKIŞI ================== */
 async function openUser(rawQuery) {
   const user = resolveUser(rawQuery);
   if (!user) { $("statusText").textContent = "Lütfen bir kullanıcı seçin veya yazın."; return; }
   const id = ++runId;
   const isAdmin = user === ADMIN;
   currentUser = user;
+  lsSet(LS.last, user);
   $("userInput").value = user;
   $("userDropdown").classList.remove("open");
   $("adminPanel").style.display = isAdmin ? "block" : "none";
   $("roleBadge").textContent = isAdmin
-    ? `Yönetici Ekranı: ${user} (Veri yükleme ve JSON indirme aktif)`
+    ? `Yönetici Ekranı: ${user} (Veri yükleme ve kaydetme aktif)`
     : `Kilitli Kullanıcı Ekranı: ${user} (Yalnızca kendi veriniz görüntülenir)`;
   if (isAdmin && !$("targetUser").value.trim()) $("targetUser").value = user;
   $("sidebar").classList.remove("open");
   initMap();
   $("statusText").textContent = `${user} ekranı yükleniyor...`;
-
-  let recs = [];
   skippedLines = [];
-  try {
-    const res = await fetch(`./data/${encodeURIComponent(user)}.json?t=${Date.now()}`);
-    if (res.ok) {
-      const json = await res.json();
-      if (Array.isArray(json)) recs = json.map(it => ({
-        code: it.code || "", name: it.name || "", address: it.address || "", lastVisit: it.lastVisit || "",
-        ...computeBucket(it.lastVisit),
-        lat: typeof it.lat === "number" ? it.lat : null, lng: typeof it.lng === "number" ? it.lng : null,
-        quality: it.quality || "legacy", matchedAddress: it.matchedAddress || ""
-      }));
-    }
-  } catch {}
+
+  const recs = await loadRemote(user, false);
   if (id !== runId) return;
-  if (!recs.length && isAdmin) { const p = parseInput($("rawInput").value); recs = p.rows; skippedLines = p.skipped; }
   if (!recs.length) {
     records = []; groups = [];
     layer && layer.clearLayers(); renderIssues();
-    $("statusText").textContent = `${user} için veri bulunamadı (data/${user}.json).`;
+    $("statusText").textContent = isAdmin ? `${user} için kayıtlı veri yok. Aşağıdan veri yükleyin.` : `${user} için kayıtlı veri bulunamadı.`;
     return;
   }
   records = recs;
   groups = buildGroups(records);
+  if (!isAdmin) for (const g of groups) if (!g.coords && g.status === "pending") { g.status = "fail"; g.reason = "Koordinat yok (yönetici henüz işlemedi)"; }
   renderAll(user);
-  if (await processGroups(groups, id, user)) renderAll(user);
+  if (isAdmin && groups.some(g => !g.coords && g.status === "pending")) {
+    if (await processGroups(groups, id, user)) { renderAll(user); await persist(user); }
+  }
 }
 
 async function adminProcess() {
@@ -624,48 +707,48 @@ async function adminProcess() {
   const p = parseInput($("rawInput").value);
   if (!p.rows.length) { $("statusText").textContent = "İşlenecek geçerli satır bulunamadı."; return; }
   const id = ++runId;
-  skippedLines = p.skipped;
-  records = p.rows;
-  groups = buildGroups(records);
+  $("statusText").textContent = `${target}: mevcut kayıtlar okunuyor...`;
+  const old = await loadRemote(target, true);
+  if (id !== runId) return;
+  let rows = p.rows;
+  if ($("mergeMode").checked) {
+    const m = new Map(old.map(r => [r.code, r]));
+    for (const r of rows) m.set(r.code, r);
+    rows = [...m.values()];
+  }
+  // Aynı adresin eski koordinatını yeniden kullan (aylık yüklemede geocoding'i atlar)
+  const known = new Map();
+  for (const r of old) if (typeof r.lat === "number" && ["exact", "street", "manual"].includes(r.quality)) known.set(parseAddress(r.address).key, r);
+  for (const r of rows) if (typeof r.lat !== "number") {
+    const k = known.get(parseAddress(r.address).key);
+    if (k) { r.lat = k.lat; r.lng = k.lng; r.quality = k.quality; r.matchedAddress = k.matchedAddress; }
+  }
+  skippedLines = p.skipped; records = rows; groups = buildGroups(records);
   renderAll(target);
-  if (await processGroups(groups, id, target)) renderAll(target);
+  if (!(await processGroups(groups, id, target))) return;
+  renderAll(target);
+  await persist(target);
 }
 
-function exportJson() {
+async function retryFailed() {
   if (currentUser !== ADMIN) return;
   const target = resolveUser($("targetUser").value || ADMIN) || ADMIN;
-  const byKey = new Map(groups.map(g => [g.key, g]));
-  const payload = records.map(r => {
-    const g = byKey.get(r.gkey);
-    const has = g && g.coords;
-    return {
-      code: r.code, name: r.name, address: r.address, lastVisit: r.lastVisit, bucketKey: r.bucketKey,
-      lat: has ? g.coords.lat : null, lng: has ? g.coords.lng : null,
-      matchedAddress: has ? g.matchedAddress : "", quality: has ? g.quality : null
-    };
-  });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
-  a.download = `${target}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
-
-function exportErrors() {
-  if (currentUser !== ADMIN) return;
-  const rows = ["Kod;Firma;Adres;Son Ziyaret;enlem;boylam;Neden"];
-  for (const g of groups) if (g.status === "fail" || g.status === "approx")
-    for (const c of g.companies)
-      rows.push([c.code, c.name, c.address, c.lastVisit, "", "", g.reason].map(x => String(x || "").replace(/[;\r\n]+/g, " ")).join(";"));
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob(["\uFEFF" + rows.join("\r\n")], { type: "text/csv;charset=utf-8" }));
-  a.download = "hatali_adresler.csv";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  const id = ++runId;
+  $("statusText").textContent = `${target}: kayıtlar okunuyor...`;
+  const recs = await loadRemote(target, true);
+  if (id !== runId) return;
+  if (!recs.length) { $("statusText").textContent = `${target} için kayıtlı veri yok.`; return; }
+  skippedLines = []; records = recs; groups = buildGroups(records);
+  let n = 0;
+  for (const g of groups) if (!g.coords) { g.status = "pending"; g.reason = ""; n++; }
+  renderAll(target);
+  if (!n) { $("statusText").textContent += " Yeniden denenecek hatalı adres yok."; return; }
+  if (!(await processGroups(groups, id, target, true))) return;
+  renderAll(target);
+  await persist(target);
 }
 
 /* ================== OLAYLAR ================== */
-$("errCsvBtn").addEventListener("click", exportErrors);
 $("clearCacheBtn").addEventListener("click", () => { geoCache = {}; try { localStorage.removeItem(CACHE_KEY); } catch {} $("statusText").textContent = "Önbellek temizlendi."; });
 $("legend").innerHTML = Object.values(BUCKETS).reverse().map(b => `<span><i class="dot" style="background:${b.color}"></i>${b.label}</span>`).join("");
 $("mobileToggle").addEventListener("click", () => { $("sidebar").classList.toggle("open"); setTimeout(() => map && map.invalidateSize(), 250); });
@@ -676,9 +759,10 @@ ui.addEventListener("keydown", e => { if (e.key === "Enter") openUser(ui.value);
 $("userDropdown").addEventListener("click", e => { const o = e.target.closest(".uopt"); if (o) openUser(o.dataset.user); });
 document.addEventListener("click", e => { if (!e.target.closest(".picker")) $("userDropdown").classList.remove("open"); });
 $("loadBtn").addEventListener("click", adminProcess);
-$("exportBtn").addEventListener("click", exportJson);
-$("searchInput").addEventListener("input", renderMarkers);
-$("bucketFilter").addEventListener("change", renderMarkers);
+$("retryBtn").addEventListener("click", retryFailed);
+let searchTimer;
+$("searchInput").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => renderMarkers(), 200); });
+$("bucketFilter").addEventListener("change", () => renderMarkers());
 $("strictMode").addEventListener("change", () => { renderMarkers(); renderIssues(); });
 window.addEventListener("resize", () => map && map.invalidateSize());
 $("csvFile").addEventListener("change", async e => {
@@ -706,9 +790,15 @@ async function testServices() {
   ]);
   $("diag").textContent = `Servisler — ArcGIS: ${a} | Nominatim: ${n} | Harita: ${typeof L === "undefined" ? "Leaflet YÜKLENEMEDİ" : "Leaflet tamam"}`;
 }
+$("ghRepo").value = detectRepo();
+$("ghToken").value = lsGet(LS.token);
+$("ghRepo").addEventListener("change", e => lsSet(LS.repo, e.target.value.trim()));
+$("ghToken").addEventListener("change", e => lsSet(LS.token, e.target.value.trim()));
 initMap();
 testServices();
-openUser(ADMIN);
+const lastUser = lsGet(LS.last);
+if (lastUser) openUser(lastUser);
+else { $("statusText").textContent = "Başlamak için yukarıdan kullanıcı seçin."; $("sidebar").classList.add("open"); }
 </script>
 </body>
 </html>
