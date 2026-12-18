@@ -129,7 +129,7 @@ const DIST = {adalar:"Adalar",arnavutkoy:"Arnavutköy",atasehir:"Ataşehir",avci
 const DIST_ALIAS = { eyup: "eyupsultan" };
 const STREET_TYPES = {cad:"Caddesi",cd:"Caddesi",cadd:"Caddesi",cadde:"Caddesi",caddesi:"Caddesi",sok:"Sokak",sk:"Sokak",sokak:"Sokak",sokagi:"Sokak",bul:"Bulvarı",bulv:"Bulvarı",blv:"Bulvarı",bulvar:"Bulvarı",bulvari:"Bulvarı",yol:"Yolu",yolu:"Yolu"};
 // ASCII yazılmış sık geçen kelimeleri geocoder için Türkçe karakterli hale getir
-const TR_FIX = new Map(Object.entries({bagdat:"Bağdat",buyukdere:"Büyükdere",ataturk:"Atatürk",istiklal:"İstiklal",alemdag:"Alemdağ",camlica:"Çamlıca",kisikli:"Kısıklı",samandira:"Samandıra",halkali:"Halkalı",cakmak:"Çakmak",genc:"Genç",dogan:"Doğan",arasli:"Araslı",kefelikoy:"Kefeliköy",kocatas:"Kocataş",silahtaraga:"Silahtarağa",karamustafapasa:"Karamustafapaşa",kemankes:"Kemankeş",ipekci:"İpekçi",yilmaz:"Yılmaz",turk:"Türk",buyukada:"Büyükada",pasa:"Paşa",bakirkoy:"Bakırköy",nispetiye:"Nispetiye",cumhuriyet:"Cumhuriyet",ankara:"Ankara",sile:"Şile",kagithane:"Kağıthane",uskudar:"Üsküdar",umraniye:"Ümraniye"}));
+const TR_FIX = new Map(Object.entries({bagdat:"Bağdat",buyukdere:"Büyükdere",ataturk:"Atatürk",istiklal:"İstiklal",alemdag:"Alemdağ",camlica:"Çamlıca",kisikli:"Kısıklı",samandira:"Samandıra",halkali:"Halkalı",cakmak:"Çakmak",genc:"Genç",dogan:"Doğan",arasli:"Araslı",kefelikoy:"Kefeliköy",kocatas:"Kocataş",silahtaraga:"Silahtarağa",karamustafapasa:"Karamustafapaşa",kemankes:"Kemankeş",ipekci:"İpekçi",yilmaz:"Yılmaz",turk:"Türk",buyukada:"Büyükada",pasa:"Paşa",bakirkoy:"Bakırköy",nispetiye:"Nispetiye",cumhuriyet:"Cumhuriyet",ankara:"Ankara",sile:"Şile",kagithane:"Kağıthane",uskudar:"Üsküdar",umraniye:"Ümraniye",kisim:"Kısım",bahcesehir:"Bahçeşehir"}));
 const IN_IST = (lat, lng) => lat >= 40.8 && lat <= 41.6 && lng >= 27.95 && lng <= 29.95;
 
 /* ================== YARDIMCILAR ================== */
@@ -264,10 +264,25 @@ function parseAddress(raw) {
 // Aday adresi doğrula: İstanbul + ilçe + cadde adı (+ kapı no) tutmalı.
 // Cadde adının herhangi bir ardışık kelime penceresi yoldaki ada uyuyorsa yeter
 // (adres başındaki semt adı gibi fazlalıklar eşleşmeyi bozmaz). Sokak ile cadde/bulvar karıştırılmaz.
+function lev(a, b) {
+  const m = a.length, n = b.length;
+  if (Math.abs(m - n) > 2) return 9;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+// yazım benzerliği: en az 5 harfli kelimelerde 1 (8+ harfte 2) harf farkı
+const fzOk = (t, w) => t !== w && Math.min(t.length, w.length) >= 5 && lev(t, w) <= (Math.max(t.length, w.length) >= 8 ? 2 : 1);
 const exo = s => s.replace(/\bosb\b/g, "organize sanayi bolgesi");
 const GENERIC = new Set(["organize", "sanayi", "bolgesi", "istanbul", "mahallesi", "mah"]);
 // yalnızca ilçe adından oluşan pencere ("Tuzla" gibi) cadde adı sayılmaz
-const okWin = (p, win) => win.some(w => w !== p.district) || p.street.every(w => w === p.district);
+// ve "yolu", "sanayi", "sitesi" gibi genel kelimeler tek başına cadde adı sayılmaz
+const STREET_STOP = new Set(["yolu", "yol", "sanayi", "sitesi", "organize", "bolgesi", "ticaret", "merkezi", "mahallesi", "mah"]);
+const okWin = (p, win) => win.some(w => w !== p.district && !STREET_STOP.has(w)) || p.street.every(w => w === p.district || STREET_STOP.has(w));
 
 function verify(p, c) {
   if (!IN_IST(c.lat, c.lng)) return null;
@@ -284,14 +299,23 @@ function verify(p, c) {
       const win = p.street.slice(a, a + len);
       if (okWin(p, win) && win.every(w => hasWord(road, w))) { ml = len; break outer; }
     }
+  let fz = false;
+  if (!ml) {
+    const rtk = road.split(" ");
+    outer2: for (let len = n; len >= 1; len--)
+      for (let a = n - len; a >= 0; a--) {
+        const win = p.street.slice(a, a + len);
+        if (okWin(p, win) && win.every(w => hasWord(road, w) || rtk.some(t => fzOk(t, w)))) { ml = len; fz = true; break outer2; }
+      }
+  }
   if (!ml) return null;
   const nb = !!(p.neighN && p.neighN.length && p.neighN.every(w => hasWord(full, w)));   // aday doğru mahallede mi
   let exact = false;
-  if (!tm && p.doorNum && c.point) {
+  if (!tm && !fz && p.doorNum && c.point) {
     const h = String(c.house || "").match(/\d+/);
     exact = h ? h[0] === p.doorNum : hasWord(normText(String(c.label || "").split(",")[0]), p.doorNum);
   }
-  return { lat: c.lat, lng: c.lng, matchedAddress: c.label, quality: tm ? "alt" : exact ? "exact" : "street", ml, nb };
+  return { lat: c.lat, lng: c.lng, matchedAddress: c.label, quality: fz ? "fuzzy" : tm ? "alt" : exact ? "exact" : "street", ml, nb };
 }
 
 // Bölge/semt/OSB düzeyi: adayın adı yalnızca aranan yer adından (ve "organize sanayi bölgesi", "mahallesi" gibi genel kelimelerden) oluşmalı
@@ -311,10 +335,10 @@ function verifyArea(p, c) {
           win.some(w => nameToks.includes(w) && w !== p.district && !GENERIC.has(w))) { ml = len; break outer; }
     }
   if (!ml) return null;
-  return { lat: c.lat, lng: c.lng, matchedAddress: c.label, quality: "area", ml };
+  return { lat: c.lat, lng: c.lng, matchedAddress: !c.name || String(c.label || "").startsWith(c.name) ? c.label : c.name + ", " + c.label, quality: "area", ml };
 }
-const rank = r => (!r ? -1 : (r.nb ? 0.5 : 0) + (r.quality === "exact" ? 100 + (r.ml || 0) : r.quality === "street" ? (r.ml || 0) : r.quality === "alt" ? 0.2 * (r.ml || 1) : 0.01 * (r.ml || 1)));
-const isGood = (r, p) => !!r && r.quality !== "area" && r.quality !== "alt" && (r.quality === "exact" || !p.doorNum);
+const rank = r => (!r ? -1 : (r.nb ? 0.5 : 0) + (r.quality === "exact" ? 100 + (r.ml || 0) : r.quality === "street" ? (r.ml || 0) : r.quality === "alt" ? 0.2 * (r.ml || 1) : r.quality === "fuzzy" ? 0.3 * (r.ml || 1) : 0.01 * (r.ml || 1)));
+const isGood = (r, p) => !!r && r.quality !== "area" && r.quality !== "alt" && r.quality !== "fuzzy" && (r.quality === "exact" || !p.doorNum);
 
 function variants(p) {
   const n = p.street.length, cut = [0];
@@ -333,7 +357,7 @@ async function queryArc(text, p, area = false) {
   const url = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates" +
     "?f=json&maxLocations=8&countryCode=TUR&outFields=*&searchExtent=" + encodeURIComponent("27.95,40.8,29.95,41.6") +
     "&singleLine=" + encodeURIComponent(text);
-  const res = await fetch(url);
+  const res = await svcFetch("arc", url);
   if (!res.ok) throw new Error("arcgis " + res.status);
   const data = await res.json();
   const types = area ? ["Locality", "POI"] : ["PointAddress", "StreetAddress", "StreetAddressExt", "StreetName", "StreetInt"];
@@ -355,14 +379,25 @@ async function queryArc(text, p, area = false) {
   return best;
 }
 
-let lastNom = 0, lastPh = 0;
+const SVC = { arc: { n: 0, err: 0, last: "" }, nom: { n: 0, err: 0, last: "" }, pho: { n: 0, err: 0, last: "" }, ovp: { n: 0, err: 0, last: "" } };
+async function svcFetch(name, url, opts) {
+  const s = SVC[name];
+  s.n++;
+  try { const r = await fetch(url, opts); if (!r.ok) { s.err++; s.last = r.status; } return r; }
+  catch (e) { s.err++; s.last = "ağ"; throw e; }
+}
+function svcSummary() {
+  const L = { arc: "ArcGIS", nom: "Nominatim", pho: "Photon", ovp: "Overpass" };
+  return Object.entries(SVC).filter(([, v]) => v.n).map(([k, v]) => `${L[k]}: ${v.n} sorgu${v.err ? `, ${v.err} hata (${v.last})` : ""}`).join(" | ");
+}
+let lastNom = 0, lastPh = 0, lastOv = 0;
 async function queryNominatim(text, p, area = false) {
   const wait = lastNom + 1100 - Date.now();
   if (wait > 0) await sleep(wait);
   lastNom = Date.now();
   const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&dedupe=0&addressdetails=1&accept-language=tr&countrycodes=tr&bounded=1" +
     "&viewbox=" + encodeURIComponent("27.95,41.6,29.95,40.8") + "&q=" + encodeURIComponent(text);
-  const res = await fetch(url);
+  const res = await svcFetch("nom", url);
   if (!res.ok) throw new Error("nominatim " + res.status);
   let best = null;
   for (const it of await res.json()) {
@@ -380,7 +415,7 @@ async function queryPhoton(text, p, area = false) {
   const wait = lastPh + 700 - Date.now();
   if (wait > 0) await sleep(wait);
   lastPh = Date.now();
-  const res = await fetch("https://photon.komoot.io/api/?limit=8&lat=41.0082&lon=28.9784&bbox=27.95,40.8,29.95,41.6&q=" + encodeURIComponent(text));
+  const res = await svcFetch("pho", "https://photon.komoot.io/api/?limit=8&lat=41.0082&lon=28.9784&bbox=27.95,40.8,29.95,41.6&q=" + encodeURIComponent(text));
   if (!res.ok) throw new Error("photon " + res.status);
   const data = await res.json();
   let best = null;
@@ -396,6 +431,47 @@ async function queryPhoton(text, p, area = false) {
     if (rank(r) > rank(best)) best = r;
   }
   return best;
+}
+
+// Overpass (OSM verisi, ücretsiz): ilçedeki cadde parçalarını, varsa kapı numaralı kayıtları ve mahalle merkezini tek sorguda alır.
+// Kapı no kayıtlıysa kesin; değilse caddenin adresteki mahalleye en yakın parçası seçilir.
+const trRe = w => fold(w).replace(/[^a-z0-9]/g, "").split("").map(ch => ({ a: "[aâ]", c: "[cç]", g: "[gğ]", i: "[iıİI]", o: "[oö]", s: "[sş]", u: "[uüû]" }[ch] || ch)).join("");
+const meters = (a, b) => Math.hypot((a.lat - b.lat) * 111000, (a.lng - b.lng) * 84000);
+async function queryOverpass(p) {
+  const wait = lastOv + 1500 - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastOv = Date.now();
+  const D = DIST[p.district];
+  const re = p.street.filter(t => t !== p.district).slice(-2).map(trRe).join(".*");
+  if (!re) return null;
+  const N = p.neighN && p.neighN.length ? p.neighN.map(trRe).join(".*") : "";
+  const q = `[out:json][timeout:25];area["boundary"="administrative"]["admin_level"="6"]["name"="${D}"]->.d;(` +
+    `way["highway"]["name"~"${re}",i](area.d);` +
+    (p.doorNum ? `nwr["addr:housenumber"="${p.doorNum}"]["addr:street"~"${re}",i](area.d);` : "") +
+    (N ? `rel["boundary"="administrative"]["admin_level"="8"]["name"~"^${N}",i](area.d);` : "") +
+    ");out center tags 80;";
+  const res = await svcFetch("ovp", "https://overpass-api.de/api/interpreter", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(q)
+  });
+  if (!res.ok) throw new Error("overpass " + res.status);
+  const els = (await res.json()).elements || [];
+  const pos = e => e.center ? { lat: e.center.lat, lng: e.center.lon } : (typeof e.lat === "number" ? { lat: e.lat, lng: e.lon } : null);
+  const rel = els.find(e => e.type === "relation"), nc = rel ? pos(rel) : null;
+  const cands = [];
+  for (const e of els) {
+    if (e.type === "relation") continue;
+    const t = e.tags || {}, ps = pos(e);
+    const house = t["addr:housenumber"], name = house ? t["addr:street"] : t.name;
+    if (!ps || !name) continue;
+    const r = verify(p, { lat: ps.lat, lng: ps.lng, label: [name + (house ? " " + house : ""), D, "İstanbul"].join(", "), road: name, house, point: !!house, extra: D + " İstanbul" });
+    if (r) cands.push({ r, ps });
+  }
+  if (!cands.length) return null;
+  const top = Math.max(...cands.map(c => rank(c.r)));
+  const best = cands.filter(c => rank(c.r) === top);
+  const ref = nc || { lat: best.reduce((a, c) => a + c.ps.lat, 0) / best.length, lng: best.reduce((a, c) => a + c.ps.lng, 0) / best.length };
+  best.sort((a, b) => meters(a.ps, ref) - meters(b.ps, ref));
+  return { ...best[0].r, nb: !!nc && meters(best[0].ps, nc) < 1500 };
 }
 
 // Aşama 1 (hızlı, paralel): ArcGIS, cadde adı varyantlarıyla
@@ -429,18 +505,23 @@ async function areaStage(p) {
   }
   return { best, errs };
 }
-// Aşama 2 (yavaş, sıralı): Nominatim, sonra Photon (ikisi de OSM verisi, ücretsiz), en son bölge düzeyi
+// Aşama 2 (yavaş, sıralı): Nominatim, Photon (cadde hiç bulunamadıysa), Overpass (kapı no / mahalle), en son bölge düzeyi
 async function slowStage(p, best0) {
   let best = best0, errs = 0;
   if (!p.areaOnly) {
-    const vs = variants(p), nomV = [vs[0]];
-    if (vs.length > 1) nomV.push(vs[vs.length - 1]);
-    for (const v of nomV) {
-      try { const r = await queryNominatim(qText(p, v, false), p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
-      if (isGood(best, p)) break;
+    if (!best) {
+      const vs = variants(p), nomV = [vs[0]];
+      if (vs.length > 1) nomV.push(vs[vs.length - 1]);
+      for (const v of nomV) {
+        try { const r = await queryNominatim(qText(p, v, false), p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
+        if (isGood(best, p)) break;
+      }
+      if (!isGood(best, p)) {
+        try { const r = await queryPhoton(qText(p, vs[vs.length - 1], false), p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
+      }
     }
     if (!isGood(best, p)) {
-      try { const r = await queryPhoton(qText(p, vs[vs.length - 1], false), p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
+      try { const r = await queryOverpass(p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
     }
   }
   if (!best) { const a = await areaStage(p); best = a.best; errs += a.errs; }
@@ -456,7 +537,7 @@ let currentUser = null, records = [], groups = [], skippedLines = [], runId = 0;
 
 function statusFor(quality, p) {
   if (quality === "exact" || quality === "manual") return "ok";
-  if (quality === "area" || quality === "alt") return "approx";
+  if (quality === "area" || quality === "alt" || quality === "fuzzy") return "approx";
   if (quality === "street") return p.ok && p.doorNum ? "approx" : "ok";
   return "legacy"; // doğrulama bilgisi olmayan eski JSON
 }
@@ -487,6 +568,7 @@ function reasonFor(g) {
   const nm = String(g.matchedAddress || "").split(",")[0].trim();
   if (g.quality === "area") return `Cadde/sokak bulunamadı; yalnızca "${nm || "bölge"}" bölge/semt düzeyinde eşleşti (kesin konum değil)`;
   if (g.quality === "alt") return "Aynı isimli yol bulundu ama cadde/sokak türü farklı (kesin değil)";
+  if (g.quality === "fuzzy") return `Yazımı benzer bir yol bulundu ("${nm}"); adresteki yazımla birebir aynı değil, kesin değil`;
   return `Kapı no (${g.parsed.door}) doğrulanamadı; yalnızca cadde/sokak düzeyinde eşleşti`;
 }
 
@@ -556,6 +638,7 @@ async function processGroups(gs, id, label, force = false) {
     if (done % 25 === 0) renderMarkers(false);
   }
   saveCache();
+  $("diag").textContent = "Sorgu özeti — " + svcSummary();
   return id === runId;
 }
 
@@ -616,6 +699,7 @@ function renderMarkers(fit = true) {
     const popupHtml = () => {
       const note = g.quality === "area" ? "⚠ Yalnızca bölge/semt düzeyinde eşleşti (kesin konum değil)"
         : g.quality === "alt" ? "⚠ Aynı isimli yol bulundu ama cadde/sokak türü farklı"
+        : g.quality === "fuzzy" ? "⚠ Yazımı benzer bir yol bulundu (birebir aynı değil)"
         : g.status === "approx" ? "⚠ Yalnızca cadde/sokak düzeyinde eşleşti"
         : g.status === "legacy" ? "⚠ Doğrulama bilgisi yok (eski kayıt)"
         : g.quality === "manual" ? "Manuel koordinat" : "✔ Kapı numarası doğrulandı";
@@ -660,15 +744,16 @@ function renderIssues() {
 function renderAll(label) {
   renderMarkers();
   renderIssues();
-  let ok = 0, ap = 0, bad = 0, pend = 0;
+  let ok = 0, st = 0, ar = 0, ot = 0, bad = 0, pend = 0;
   for (const g of groups) {
     const n = g.companies.length;
     if (g.status === "fail") bad += n;
-    else if (g.status === "approx") ap += n;
+    else if (g.status === "approx") { if (g.quality === "street") st += n; else if (g.quality === "area") ar += n; else ot += n; }
     else if (g.coords) ok += n;
     else pend += n;
   }
-  $("statusText").textContent = `${label}: ${records.length} firma — ${ok} kesin, ${ap} cadde düzeyi, ${bad} hatalı${pend ? `, ${pend} bekliyor` : ""}.`;
+  $("statusText").textContent = `${label}: ${records.length} firma — ${ok} kesin, ${st} cadde düzeyi, ${ar} bölge düzeyi` +
+    `${ot ? `, ${ot} benzer/tür farklı` : ""}, ${bad} hatalı${pend ? `, ${pend} bekliyor` : ""}.`;
 }
 
 /* ================== KULLANICI AKIŞI ================== */
@@ -761,7 +846,11 @@ async function saveRemote(user) {
     method: "PUT", headers: { ...ghHeaders(false), "Content-Type": "application/json" },
     body: JSON.stringify({ message: `Veri güncelleme: ${user} (${payload.length} firma)`, content: toB64(JSON.stringify(payload)), ...(sha ? { sha } : {}) })
   });
-  if (!put.ok) throw new Error(`GitHub kayıt hatası ${put.status}`);
+  if (!put.ok) {
+    let m = "";
+    try { m = (await put.json()).message || ""; } catch {}
+    throw new Error(`GitHub kayıt hatası ${put.status}${m ? " — " + m : ""}${put.status === 403 || put.status === 404 ? ". Anahtarda bu depo için Contents: Read and write yetkisi olmalı" : ""}`);
+  }
   return payload.length;
 }
 
