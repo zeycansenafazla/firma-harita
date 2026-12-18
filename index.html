@@ -91,6 +91,10 @@ button.secondary{background:#e2e8f0;color:#0f172a}
       <button id="loadBtn" type="button">Haritaya İşle</button>
       <button id="exportBtn" type="button" class="secondary">JSON İndir</button>
     </div>
+    <div class="row">
+      <button id="errCsvBtn" type="button" class="secondary">Hatalı Adresleri İndir</button>
+      <button id="clearCacheBtn" type="button" class="secondary">Önbelleği Temizle</button>
+    </div>
   </div>
 
   <div class="status" id="statusText">Hazır.</div>
@@ -110,7 +114,7 @@ const USERS = [
   { username: "zeycan.fazla1", label: "Zeycan Fazla (Yönetici)", role: "Admin" },
   { username: "ilayda.mazi1", label: "İlayda Mazı", role: "Salt Okunur" }
 ];
-const CACHE_KEY = "ist_geo_cache_v2";
+const CACHE_KEY = "ist_geo_cache_v3";
 const BUCKETS = {
   NEVER:   { label: "Hiç",       color: "#7c3aed", prio: 5 },
   OVER_90: { label: "90+ Gün",   color: "#dc2626", prio: 4 },
@@ -118,9 +122,11 @@ const BUCKETS = {
   "31_60": { label: "31-60 Gün", color: "#0284c7", prio: 2 },
   "0_30":  { label: "0-30 Gün",  color: "#16a34a", prio: 1 }
 };
-const DISTRICTS = new Set(("adalar atasehir avcilar bagcilar bahcelievler bakirkoy basaksehir bayrampasa besiktas beykoz beylikduzu beyoglu buyukcekmece catalca cekmekoy esenler esenyurt eyupsultan fatih gaziosmanpasa gungoren kadikoy kagithane kartal kucukcekmece maltepe pendik sancaktepe sariyer silivri sisli sultanbeyli sultangazi tuzla umraniye uskudar zeytinburnu").split(" "));
+const DIST = {adalar:"Adalar",arnavutkoy:"Arnavutköy",atasehir:"Ataşehir",avcilar:"Avcılar",bagcilar:"Bağcılar",bahcelievler:"Bahçelievler",bakirkoy:"Bakırköy",basaksehir:"Başakşehir",bayrampasa:"Bayrampaşa",besiktas:"Beşiktaş",beykoz:"Beykoz",beylikduzu:"Beylikdüzü",beyoglu:"Beyoğlu",buyukcekmece:"Büyükçekmece",catalca:"Çatalca",cekmekoy:"Çekmeköy",esenler:"Esenler",esenyurt:"Esenyurt",eyupsultan:"Eyüpsultan",fatih:"Fatih",gaziosmanpasa:"Gaziosmanpaşa",gungoren:"Güngören",kadikoy:"Kadıköy",kagithane:"Kağıthane",kartal:"Kartal",kucukcekmece:"Küçükçekmece",maltepe:"Maltepe",pendik:"Pendik",sancaktepe:"Sancaktepe",sariyer:"Sarıyer",silivri:"Silivri",sile:"Şile",sisli:"Şişli",sultanbeyli:"Sultanbeyli",sultangazi:"Sultangazi",tuzla:"Tuzla",umraniye:"Ümraniye",uskudar:"Üsküdar",zeytinburnu:"Zeytinburnu"};
 const DIST_ALIAS = { eyup: "eyupsultan" };
-const STREET_TYPES = { cad: 1, cd: 1, cadde: 1, caddesi: 1, sok: 1, sk: 1, sokak: 1, sokagi: 1, bul: 1, blv: 1, bulvar: 1, bulvari: 1 };
+const STREET_TYPES = {cad:"Caddesi",cd:"Caddesi",cadd:"Caddesi",cadde:"Caddesi",caddesi:"Caddesi",sok:"Sokak",sk:"Sokak",sokak:"Sokak",sokagi:"Sokak",bul:"Bulvarı",bulv:"Bulvarı",blv:"Bulvarı",bulvar:"Bulvarı",bulvari:"Bulvarı",yol:"Yolu",yolu:"Yolu"};
+// ASCII yazılmış sık geçen kelimeleri geocoder için Türkçe karakterli hale getir
+const TR_FIX = new Map(Object.entries({bagdat:"Bağdat",buyukdere:"Büyükdere",ataturk:"Atatürk",istiklal:"İstiklal",alemdag:"Alemdağ",camlica:"Çamlıca",kisikli:"Kısıklı",samandira:"Samandıra",halkali:"Halkalı",cakmak:"Çakmak",genc:"Genç",dogan:"Doğan",arasli:"Araslı",kefelikoy:"Kefeliköy",kocatas:"Kocataş",silahtaraga:"Silahtarağa",karamustafapasa:"Karamustafapaşa",kemankes:"Kemankeş",ipekci:"İpekçi",yilmaz:"Yılmaz",turk:"Türk",buyukada:"Büyükada",pasa:"Paşa",bakirkoy:"Bakırköy",nispetiye:"Nispetiye",cumhuriyet:"Cumhuriyet",ankara:"Ankara",sile:"Şile",kagithane:"Kağıthane",uskudar:"Üsküdar",umraniye:"Ümraniye"}));
 const IN_IST = (lat, lng) => lat >= 40.8 && lat <= 41.6 && lng >= 27.95 && lng <= 29.95;
 
 /* ================== YARDIMCILAR ================== */
@@ -165,7 +171,7 @@ function computeBucket(s) {
 /* ================== ADRES AYRIŞTIRMA ================== */
 // Kat/daire/ofis gibi bölümleri atar; kapı no, cadde/sokak, ilçeyi çıkarır.
 function parseAddress(raw) {
-  const o = String(raw || "").replace(/[.,:;/]+/g, " ").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const o = String(raw || "").replace(/\u0307/g, "").replace(/[.,:;/]+/g, " ").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
   const k = t => fold(t).replace(/[^a-z0-9]/g, "");
   const isNum = t => /^\d+[a-z]?$/.test(t);
   const kept = [];
@@ -182,7 +188,8 @@ function parseAddress(raw) {
   const key = normText(kept.join(" "));
   const fail = reason => ({ ok: false, reason, key, clean: kept.join(" ") });
 
-  const ti = nt.findIndex(t => STREET_TYPES[t]);
+  let ti = nt.findIndex(t => STREET_TYPES[t] && t !== "yol" && t !== "yolu");
+  if (ti < 0) ti = nt.findIndex(t => STREET_TYPES[t]);
   if (ti < 0) return fail("Cadde/sokak/bulvar bilgisi bulunamadı");
   if (door === null && isNum(nt[ti + 1] || "")) door = kept[ti + 1];
 
@@ -191,41 +198,62 @@ function parseAddress(raw) {
   const street = nt.slice(ss, ti);
   if (!street.length) return fail("Cadde/sokak adı bulunamadı");
 
-  let district = null, districtOrig = "";
-  for (let j = ti + 1; j < nt.length; j++) {
-    const a = DIST_ALIAS[nt[j]] || nt[j];
-    if (DISTRICTS.has(a)) { district = a; districtOrig = kept[j]; }
-    else if (j + 1 < nt.length && DISTRICTS.has(nt[j] + nt[j + 1])) { district = nt[j] + nt[j + 1]; districtOrig = kept[j] + " " + kept[j + 1]; j++; }
-  }
-  if (!district) return fail("İlçe bulunamadı (adresin sonunda ilçe adı olmalı)");
+  const findDist = from => {
+    let d = null;
+    for (let j = from; j < nt.length; j++) {
+      const a = DIST_ALIAS[nt[j]] || nt[j];
+      if (DIST[a]) d = a;
+      else if (j + 1 < nt.length && DIST[nt[j] + nt[j + 1]]) { d = nt[j] + nt[j + 1]; j++; }
+    }
+    return d;
+  };
+  const district = findDist(ti + 1) || findDist(0);
+  if (!district) return fail("İlçe bulunamadı (adreste ilçe adı olmalı)");
 
+  const fixTr = t => (/^[\x00-\x7F]+$/.test(t) && TR_FIX.get(fold(t))) || t;
   return {
     ok: true, key, clean: kept.join(" "),
     door, doorNum: door ? (String(door).match(/\d+/) || [""])[0] : "",
-    street, streetOrig: kept.slice(ss, ti).join(" "), typeOrig: kept[ti],
-    neighOrig: mi >= 0 ? kept.slice(0, mi).join(" ") : "",
-    district, districtOrig
+    street, streetOrigArr: kept.slice(ss, ti).map(fixTr), typeCanon: STREET_TYPES[nt[ti]],
+    district
   };
 }
 
 /* ================== COĞRAFİ KODLAMA ================== */
-// Aday adresi doğrula: İstanbul + ilçe + cadde adı (+ kapı no) hepsi tutmalı.
+// Aday adresi doğrula: İstanbul + ilçe + cadde adı (+ kapı no) tutmalı.
+// Cadde adının herhangi bir ardışık kelime penceresi yoldaki ada uyuyorsa yeter
+// (adres başındaki semt adı gibi fazlalıklar eşleşmeyi bozmaz). Sokak ile cadde/bulvar karıştırılmaz.
 function verify(p, c) {
   if (!IN_IST(c.lat, c.lng)) return null;
   const full = normText((c.label || "") + " " + (c.extra || ""));
   if (!hasWord(full, "istanbul") || !hasWord(full, p.district)) return null;
   const road = normText(c.road || "");
-  if (!road || !p.street.every(w => hasWord(road, w))) return null;
+  if (!road) return null;
+  const rt = road.split(" ").map(t => STREET_TYPES[t]).find(Boolean);
+  if (rt && (rt === "Sokak") !== (p.typeCanon === "Sokak")) return null;
+  const n = p.street.length;
+  let ml = 0;
+  outer: for (let len = n; len >= 1; len--)
+    for (let a = n - len; a >= 0; a--)
+      if (p.street.slice(a, a + len).every(w => hasWord(road, w))) { ml = len; break outer; }
+  if (!ml) return null;
   let exact = false;
   if (p.doorNum && c.point) {
     const h = String(c.house || "").match(/\d+/);
     exact = h ? h[0] === p.doorNum : hasWord(normText(String(c.label || "").split(",")[0]), p.doorNum);
   }
-  return { lat: c.lat, lng: c.lng, matchedAddress: c.label, quality: exact ? "exact" : "street" };
+  return { lat: c.lat, lng: c.lng, matchedAddress: c.label, quality: exact ? "exact" : "street", ml };
 }
-const rank = r => (r ? (r.quality === "exact" ? 2 : 1) : 0);
-const isGood = (r, p) => r && (r.quality === "exact" || (!p.doorNum && r.quality === "street"));
-let netErrors = 0;
+const rank = r => (r ? (r.quality === "exact" ? 100 : 0) + (r.ml || 0) : -1);
+const isGood = (r, p) => !!r && (r.quality === "exact" || !p.doorNum);
+
+function variants(p) {
+  const n = p.street.length, cut = [0];
+  if (n > 2) cut.push(n - 2);
+  if (n > 1) cut.push(n - 1);
+  return cut.map(a => p.streetOrigArr.slice(a).join(" "));
+}
+const qText = (p, street) => [p.doorNum, street, p.typeCanon, DIST[p.district], "İstanbul"].filter(Boolean).join(" ");
 
 async function queryArc(text, p) {
   const url = "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates" +
@@ -237,13 +265,12 @@ async function queryArc(text, p) {
   let best = null;
   for (const c of data.candidates || []) {
     const a = c.attributes || {};
-    if (!["PointAddress", "StreetAddress", "StreetAddressExt", "StreetName", "StreetInt"].includes(a.Addr_type)) continue;
-    if (!c.location) continue;
+    if (!["PointAddress", "StreetAddress", "StreetAddressExt", "StreetName", "StreetInt"].includes(a.Addr_type) || !c.location) continue;
     const label = c.address || a.Match_addr || "";
     const r = verify(p, {
       lat: c.location.y, lng: c.location.x, label,
-      road: a.StName || label.split(",")[0], house: a.AddNum,
-      point: a.Addr_type === "PointAddress" || a.Addr_type === "StreetAddress",
+      road: [a.StName, a.StType, label.split(",")[0]].filter(Boolean).join(" "), house: a.AddNum,
+      point: a.Addr_type === "PointAddress" || a.Addr_type === "StreetAddress" || a.Addr_type === "StreetAddressExt",
       extra: [a.Neighborhood, a.City, a.Subregion, a.District, a.Region].filter(Boolean).join(" ")
     });
     if (rank(r) > rank(best)) best = r;
@@ -251,12 +278,12 @@ async function queryArc(text, p) {
   return best;
 }
 
-let lastNom = 0;
+let lastNom = 0, lastPh = 0;
 async function queryNominatim(text, p) {
   const wait = lastNom + 1100 - Date.now();
   if (wait > 0) await sleep(wait);
   lastNom = Date.now();
-  const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&addressdetails=1&accept-language=tr&countrycodes=tr&bounded=1" +
+  const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&accept-language=tr&countrycodes=tr&bounded=1" +
     "&viewbox=" + encodeURIComponent("27.95,41.6,29.95,40.8") + "&q=" + encodeURIComponent(text);
   const res = await fetch(url);
   if (!res.ok) throw new Error("nominatim " + res.status);
@@ -273,23 +300,53 @@ async function queryNominatim(text, p) {
   return best;
 }
 
-async function geocode(p) {
-  if (!p.ok) return { fail: p.reason };
-  if (geoCache[p.key]) return geoCache[p.key];
-  const base = [p.doorNum, p.streetOrig, p.typeOrig, p.districtOrig, "İstanbul"].filter(Boolean).join(" ");
-  const arcQ = p.neighOrig ? [`${p.neighOrig} Mahallesi ${base}`, base] : [base];
+async function queryPhoton(text, p) {
+  const wait = lastPh + 700 - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastPh = Date.now();
+  const res = await fetch("https://photon.komoot.io/api/?limit=8&lat=41.0082&lon=28.9784&bbox=27.95,40.8,29.95,41.6&q=" + encodeURIComponent(text));
+  if (!res.ok) throw new Error("photon " + res.status);
+  const data = await res.json();
+  let best = null;
+  for (const f of data.features || []) {
+    const a = f.properties || {};
+    const [lng, lat] = (f.geometry && f.geometry.coordinates) || [];
+    const road = a.street || (a.osm_key === "highway" ? a.name : "");
+    const r = verify(p, {
+      lat, lng, label: [a.housenumber, road, a.district, a.city, a.state].filter(Boolean).join(", "),
+      road, house: a.housenumber, point: !!a.housenumber, extra: Object.values(a).join(" ")
+    });
+    if (rank(r) > rank(best)) best = r;
+  }
+  return best;
+}
+
+// Aşama 1 (hızlı, paralel): ArcGIS, cadde adı varyantlarıyla
+async function arcStage(p) {
   let best = null, errs = 0;
-  for (const q of arcQ) {
-    try { const r = await queryArc(q, p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
+  for (const v of variants(p)) {
+    try { const r = await queryArc(qText(p, v), p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
+    if (isGood(best, p)) break;
+  }
+  return { best, errs };
+}
+// Aşama 2 (yavaş, sıralı): Nominatim, sonra Photon (ikisi de OSM verisi, ücretsiz)
+async function slowStage(p, best0) {
+  let best = best0, errs = 0;
+  const vs = variants(p), nomV = [vs[0]];
+  if (vs.length > 1) nomV.push(vs[vs.length - 1]);
+  for (const v of nomV) {
+    try { const r = await queryNominatim(qText(p, v), p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
     if (isGood(best, p)) break;
   }
   if (!isGood(best, p)) {
-    try { const r = await queryNominatim(base, p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
+    try { const r = await queryPhoton(qText(p, vs[vs.length - 1]), p); if (rank(r) > rank(best)) best = r; } catch { errs++; }
   }
-  if (!best) return { fail: errs ? "Adres servislerine ulaşılamadı, tekrar deneyin" : "Adres, belirtilen cadde ve ilçede doğrulanamadı" };
-  geoCache[p.key] = best; saveCache();
-  return best;
+  return { best, errs };
 }
+
+let saveTimer = null;
+function cacheSet(key, r) { geoCache[key] = r; clearTimeout(saveTimer); saveTimer = setTimeout(saveCache, 1500); }
 
 /* ================== VERİ MODELİ ================== */
 let map = null, layer = null, tileFails = 0;
@@ -341,23 +398,53 @@ function buildGroups(recs) {
   return [...map.values()];
 }
 
-async function processGroups(gs, id, label) {
+async function pool(items, n, fn) {
   let i = 0;
-  for (const g of gs) {
-    if (id !== runId) return false;
-    i++;
-    if (g.coords) continue;
-    $("statusText").textContent = `${label}: adresler doğrulanıyor (${i}/${gs.length})...`;
-    const r = await geocode(g.parsed);
-    if (id !== runId) return false;
-    if (r.fail) { g.status = "fail"; g.reason = r.fail; continue; }
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]); }));
+}
+
+async function processGroups(gs, id, label) {
+  const todo = gs.filter(g => !g.coords);
+  const total = todo.length, slow = [];
+  let done = 0;
+  const bar = () => { $("statusText").textContent = `${label}: adresler doğrulanıyor (${done}/${total})...`; };
+  const apply = (g, r, errs) => {
+    if (!r) {
+      g.status = "fail";
+      g.reason = errs ? "Adres servislerine ulaşılamadı, tekrar deneyin"
+        : `"${g.parsed.streetOrigArr.join(" ")} ${g.parsed.typeCanon}" ${DIST[g.parsed.district]} ilçesinde bulunamadı (yazım farklı olabilir veya haritada kayıtlı değil)`;
+      return;
+    }
     g.coords = { lat: r.lat, lng: r.lng };
-    g.quality = r.quality;
-    g.matchedAddress = r.matchedAddress;
+    g.quality = r.quality; g.matchedAddress = r.matchedAddress;
     g.status = statusFor(r.quality, g.parsed);
     if (g.status === "approx") g.reason = `Kapı no (${g.parsed.door}) doğrulanamadı; yalnızca cadde/sokak düzeyinde eşleşti`;
+  };
+  bar();
+  await pool(todo, 5, async g => {
+    if (id !== runId) return;
+    const p = g.parsed;
+    if (!p.ok) { g.status = "fail"; g.reason = p.reason; done++; bar(); return; }
+    let r = geoCache[p.key], errs = 0;
+    if (!r) {
+      ({ best: r, errs } = await arcStage(p));
+      if (!isGood(r, p)) { g._arc = { r, errs }; slow.push(g); return; }
+      cacheSet(p.key, r);
+    }
+    apply(g, r, errs);
+    done++; bar();
+    if (done % 100 === 0) renderMarkers(false);
+  });
+  for (const g of slow) {
+    if (id !== runId) return false;
+    const { best, errs } = await slowStage(g.parsed, g._arc.r);
+    if (best) cacheSet(g.parsed.key, best);
+    apply(g, best, errs + g._arc.errs);
+    done++; bar();
+    if (done % 25 === 0) renderMarkers(false);
   }
-  return true;
+  saveCache();
+  return id === runId;
 }
 
 /* ================== HARİTA ================== */
@@ -395,7 +482,7 @@ function domColor(cs) {
   return best.color;
 }
 
-function renderMarkers() {
+function renderMarkers(fit = true) {
   if (!initMap()) return;
   layer.clearLayers();
   const q = normText($("searchInput").value);
@@ -429,33 +516,42 @@ function renderMarkers() {
     marker.addTo(layer);
     bounds.push([g.coords.lat, g.coords.lng]);
   }
-  if (bounds.length) map.fitBounds(bounds, { padding: [35, 35], maxZoom: 14 });
+  if (fit === true && bounds.length) map.fitBounds(bounds, { padding: [35, 35], maxZoom: 14 });
 }
 
 function renderIssues() {
   const strict = $("strictMode").checked;
   const errs = [], warns = [];
   const names = g => g.companies.map(c => `${esc(c.code)} - ${esc(c.name)}`).join(", ");
+  const link = g => `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(g.address + " İstanbul")}" target="_blank" rel="noopener noreferrer">Google Maps'te ara</a>`;
+  const line = (g, extra = "") => `<div><b>${names(g)}</b><br>${esc(g.address)}<br><i>${esc(g.reason)}${extra}</i> · ${link(g)}</div>`;
   for (const g of groups) {
-    const line = `<div><b>${names(g)}</b><br>${esc(g.address)}<br><i>${esc(g.reason)}</i></div>`;
-    if (g.status === "fail") errs.push(line);
-    else if (g.status === "approx") (strict ? errs : warns).push(line.replace("</i>", strict ? " — haritaya alınmadı</i>" : "</i>"));
+    if (g.status === "fail") errs.push(line(g));
+    else if (g.status === "approx") (strict ? errs : warns).push(line(g, strict ? " — katı modda haritaya alınmadı" : ""));
     else if (g.status === "legacy") warns.push(`<div><b>${names(g)}</b><br><i>Eski JSON: doğrulama bilgisi yok, yeniden işleyip JSON'u güncelleyin</i></div>`);
   }
   for (const r of records) if (r.dateError) warns.push(`<div><b>${esc(r.code)} - ${esc(r.name)}</b><br><i>Tarih okunamadı ("${esc(r.lastVisit)}"), "Hiç" sayıldı</i></div>`);
   for (const s of skippedLines) warns.push(`<div><i>${esc(s)}</i></div>`);
+  const cap = a => a.slice(0, 150).join("") + (a.length > 150 ? `<div>… ve ${a.length - 150} kayıt daha ("Hatalı Adresleri İndir" ile tamamını alın)</div>` : "");
   const eb = $("errBox"), wb = $("warnBox");
   eb.style.display = errs.length ? "block" : "none";
-  eb.innerHTML = errs.length ? `<strong>HATALI / DOĞRULANAMAYAN ADRESLER (${errs.length}):</strong>${errs.join("")}` : "";
+  eb.innerHTML = errs.length ? `<strong>HATALI / DOĞRULANAMAYAN ADRESLER (${errs.length}):</strong>${cap(errs)}` : "";
   wb.style.display = warns.length ? "block" : "none";
-  wb.innerHTML = warns.length ? `<strong>Uyarılar (${warns.length}):</strong>${warns.join("")}` : "";
+  wb.innerHTML = warns.length ? `<strong>Uyarılar (${warns.length}):</strong>${cap(warns)}` : "";
 }
 
 function renderAll(label) {
   renderMarkers();
   renderIssues();
-  const shown = groups.filter(g => g.coords && !($("strictMode").checked && g.status === "approx")).length;
-  $("statusText").textContent = `${label}: ${records.length} firma, ${groups.length} adres grubu, ${shown} adres haritada.`;
+  let ok = 0, ap = 0, bad = 0, pend = 0;
+  for (const g of groups) {
+    const n = g.companies.length;
+    if (g.status === "fail") bad += n;
+    else if (g.status === "approx") ap += n;
+    else if (g.coords) ok += n;
+    else pend += n;
+  }
+  $("statusText").textContent = `${label}: ${records.length} firma — ${ok} kesin, ${ap} cadde düzeyi, ${bad} hatalı${pend ? `, ${pend} bekliyor` : ""}.`;
 }
 
 /* ================== KULLANICI AKIŞI ================== */
@@ -555,7 +651,22 @@ function exportJson() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+function exportErrors() {
+  if (currentUser !== ADMIN) return;
+  const rows = ["Kod;Firma;Adres;Son Ziyaret;enlem;boylam;Neden"];
+  for (const g of groups) if (g.status === "fail" || g.status === "approx")
+    for (const c of g.companies)
+      rows.push([c.code, c.name, c.address, c.lastVisit, "", "", g.reason].map(x => String(x || "").replace(/[;\r\n]+/g, " ")).join(";"));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\uFEFF" + rows.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = "hatali_adresler.csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 /* ================== OLAYLAR ================== */
+$("errCsvBtn").addEventListener("click", exportErrors);
+$("clearCacheBtn").addEventListener("click", () => { geoCache = {}; try { localStorage.removeItem(CACHE_KEY); } catch {} $("statusText").textContent = "Önbellek temizlendi."; });
 $("legend").innerHTML = Object.values(BUCKETS).reverse().map(b => `<span><i class="dot" style="background:${b.color}"></i>${b.label}</span>`).join("");
 $("mobileToggle").addEventListener("click", () => { $("sidebar").classList.toggle("open"); setTimeout(() => map && map.invalidateSize(), 250); });
 const ui = $("userInput");
@@ -598,9 +709,6 @@ async function testServices() {
 initMap();
 testServices();
 openUser(ADMIN);
-</script>
-</body>
-</html>
 </script>
 </body>
 </html>
